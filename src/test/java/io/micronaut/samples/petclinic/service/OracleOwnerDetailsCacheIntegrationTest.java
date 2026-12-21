@@ -69,7 +69,7 @@ class OracleOwnerDetailsCacheIntegrationTest {
     @Test
     void ownerCareDocumentUpdatesInvalidateCachedOwnerDetails() throws Exception {
         Owner owner = clinicService.saveOwner(new Owner(
-                "Document", "CacheInvalidation", "Original address", "Madison", "1234567890"));
+                "Document", "CacheInvalidation", "Original address", "Madison", "1234567890"), null);
         try {
             clinicService.findOwnerById(owner.id());
             assertThat(cacheManager.getCache(CACHE_NAME).get(owner.id(), Owner.class)).contains(owner);
@@ -87,7 +87,7 @@ class OracleOwnerDetailsCacheIntegrationTest {
             assertThat(refreshed.city()).isEqualTo("Updated city");
             assertThat(cacheManager.getCache(CACHE_NAME).get(owner.id(), Owner.class)).contains(refreshed);
         } finally {
-            clinicService.deleteOwner(owner);
+            clinicService.deleteOwner(owner, owner.id());
         }
     }
 

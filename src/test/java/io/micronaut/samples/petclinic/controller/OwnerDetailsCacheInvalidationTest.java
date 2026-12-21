@@ -28,8 +28,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Verifies that HTTP writes evict the owner's cache entry with either provider. */
+/** Verifies that service and HTTP writes evict only affected owners with either provider. */
 @MicronautTest(transactional = false)
 @Property(name = "micronaut.http.client.follow-redirects", value = "false")
 class OwnerDetailsCacheInvalidationTest {
@@ -55,19 +56,93 @@ class OwnerDetailsCacheInvalidationTest {
     }
 
     @AfterEach
-    void removeTestData() {
+    void removeTestData() throws NotFoundEntityException {
         for (Owner owner : createdOwners) {
-            ownerRepository.findById(owner.id()).ifPresent(persisted -> {
+            Owner persisted = ownerRepository.findById(owner.id()).orElse(null);
+            if (persisted != null) {
                 for (Pet pet : persisted.getPets()) {
                     for (Visit visit : pet.getVisits()) {
-                        clinicService.deleteVisit(visit.id());
+                        clinicService.deleteVisit(visit.id(), owner.id());
                     }
-                    clinicService.deletePet(pet.id());
+                    clinicService.deletePet(pet.id(), owner.id());
                 }
-                clinicService.deleteOwner(persisted.withPets(List.of()));
-            });
+                clinicService.deleteOwner(persisted.withPets(List.of()), owner.id());
+            }
         }
         clearCache();
+    }
+
+    @Test
+    void directOwnerWritesRefreshDetailsAndRemoveDeletedOwners() throws Exception {
+        Owner owner = createOwner("Direct");
+        Owner unrelated = createOwner("Unrelated");
+        cachedOwner(unrelated.id());
+        cachedOwner(owner.id());
+
+        Owner updated = clinicService.saveOwner(owner.withAddress("Updated address"), owner.id());
+        assertThat(cachedOwner(owner.id()).address()).isEqualTo("Updated address");
+
+        clinicService.deleteOwner(updated, owner.id());
+        assertThatThrownBy(() -> clinicService.findOwnerById(owner.id()))
+                .isInstanceOf(NotFoundEntityException.class);
+        assertStillCached(unrelated.id());
+    }
+
+    @Test
+    void directPetAndVisitWritesRefreshNestedDetails() throws Exception {
+        Owner owner = createOwner("Direct");
+        Owner unrelated = createOwner("Unrelated");
+        cachedOwner(unrelated.id());
+        assertThat(cachedOwner(owner.id()).getPets()).isEmpty();
+
+        Pet pet = createPet(owner);
+        assertThat(cachedOwner(owner.id()).getPets()).extracting(Pet::id).containsExactly(pet.id());
+        pet = clinicService.savePet(pet.withName("Renamed"), owner.id());
+        assertThat(cachedOwner(owner.id()).getPets().getFirst().name()).isEqualTo("Renamed");
+
+        Visit visit = clinicService.saveVisit(new Visit(LocalDate.of(2025, 1, 1), "Checkup", pet), owner.id());
+        assertThat(cachedOwner(owner.id()).getPets().getFirst().getVisits())
+                .extracting(Visit::id).containsExactly(visit.id());
+        clinicService.saveVisit(visit.withDescription("Follow-up"), owner.id());
+        assertThat(cachedOwner(owner.id()).getPets().getFirst().getVisits())
+                .extracting(Visit::description).containsExactly("Follow-up");
+
+        clinicService.deleteVisit(visit.id(), owner.id());
+        assertThat(cachedOwner(owner.id()).getPets().getFirst().getVisits()).isEmpty();
+        clinicService.deletePet(pet.id(), owner.id());
+        assertStillCached(unrelated.id());
+        assertThat(cachedOwner(owner.id()).getPets()).isEmpty();
+    }
+
+    @Test
+    void wrongOwnerCannotChangeOrDeletePetsAndVisits() throws Exception {
+        Owner owner = createOwner("Actual");
+        Owner other = createOwner("Other");
+        Pet pet = createPet(owner);
+        Pet otherPet = createPet(other);
+        Visit visit = clinicService.saveVisit(new Visit(LocalDate.of(2025, 1, 1), "Checkup", pet), owner.id());
+        cachedOwner(owner.id());
+        cachedOwner(other.id());
+
+        assertThatThrownBy(() -> clinicService.saveOwner(owner, other.id()))
+                .isInstanceOf(NotFoundEntityException.class);
+        assertThatThrownBy(() -> clinicService.deleteOwner(owner, other.id()))
+                .isInstanceOf(NotFoundEntityException.class);
+        assertThatThrownBy(() -> clinicService.savePet(pet.withOwner(other), other.id()))
+                .isInstanceOf(NotFoundEntityException.class);
+        assertThatThrownBy(() -> clinicService.deletePet(pet.id(), other.id()))
+                .isInstanceOf(NotFoundEntityException.class);
+        assertThatThrownBy(() -> clinicService.saveVisit(visit, other.id()))
+                .isInstanceOf(NotFoundEntityException.class);
+        assertThatThrownBy(() -> clinicService.saveVisit(visit.withPet(otherPet), other.id()))
+                .isInstanceOf(NotFoundEntityException.class);
+        assertThatThrownBy(() -> clinicService.deleteVisit(visit.id(), other.id()))
+                .isInstanceOf(NotFoundEntityException.class);
+
+        assertStillCached(owner.id());
+        assertStillCached(other.id());
+        assertThat(clinicService.findPetById(pet.id()).getOwnerId()).isEqualTo(owner.id());
+        assertThat(clinicService.findVisitById(visit.id()).orElseThrow().getPetId()).isEqualTo(pet.id());
     }
 
     @Test
@@ -172,16 +247,16 @@ class OwnerDetailsCacheInvalidationTest {
         assertThat(ownerRepository.findById(owner.id()).orElseThrow().getPets().getFirst().getVisits()).isEmpty();
     }
 
-    private Owner createOwner(String firstName) {
+    private Owner createOwner(String firstName) throws NotFoundEntityException {
         Owner owner = clinicService.saveOwner(new Owner(
-                firstName, "CacheInvalidation", "Original address", "Madison", "1234567890"));
+                firstName, "CacheInvalidation", "Original address", "Madison", "1234567890"), null);
         createdOwners.add(owner);
         return owner;
     }
 
-    private Pet createPet(Owner owner) {
+    private Pet createPet(Owner owner) throws NotFoundEntityException {
         return clinicService.savePet(new Pet("Cache pet", LocalDate.of(2020, 1, 1),
-                clinicService.findPetTypes().getFirst(), owner));
+                clinicService.findPetTypes().getFirst(), owner), owner.id());
     }
 
     private Map<String, String> petForm(String name, Integer typeId) {

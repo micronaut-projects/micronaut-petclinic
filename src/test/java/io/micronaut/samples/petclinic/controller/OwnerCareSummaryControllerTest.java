@@ -1,6 +1,5 @@
 package io.micronaut.samples.petclinic.controller;
 
-import io.micronaut.cache.CacheManager;
 import io.micronaut.context.annotation.Property;
 import io.micronaut.core.type.Argument;
 import io.micronaut.http.HttpHeaders;
@@ -35,19 +34,17 @@ class OwnerCareSummaryControllerTest {
     @Inject @Client("/") HttpClient client;
     @Inject ClinicService clinicService;
     @Inject ClinicServiceFixtures fixtures;
-    @Inject CacheManager<?> cacheManager;
 
     private Owner testOwner;
     private Pet testPet;
 
     @AfterEach
-    void deleteTestData() {
+    void deleteTestData() throws NotFoundEntityException {
         if (testPet != null) {
-            clinicService.deletePet(testPet.id());
+            clinicService.deletePet(testPet.id(), testOwner.id());
         }
         if (testOwner != null) {
-            clinicService.deleteOwner(testOwner);
-            cacheManager.getCache("owner-details").invalidate(testOwner.id());
+            clinicService.deleteOwner(testOwner, testOwner.id());
         }
     }
 
@@ -92,9 +89,9 @@ class OwnerCareSummaryControllerTest {
     }
 
     @Test
-    void preservesRequiredEmptyCollectionsAndNullableTelephone() {
+    void preservesRequiredEmptyCollectionsAndNullableTelephone() throws NotFoundEntityException {
         testOwner = clinicService.saveOwner(new Owner(
-                "Morgan", "NoPets", "100 Example Way", "Madison", null));
+                "Morgan", "NoPets", "100 Example Way", "Madison", null), null);
 
         HttpResponse<Map<String, Object>> withoutPets = download(testOwner.id());
 
@@ -104,12 +101,12 @@ class OwnerCareSummaryControllerTest {
     }
 
     @Test
-    void preservesRequiredEmptyVisitsForAPet() {
+    void preservesRequiredEmptyVisitsForAPet() throws NotFoundEntityException {
         testOwner = clinicService.saveOwner(new Owner(
-                "Morgan", "NoVisits", "100 Example Way", "Madison", null));
+                "Morgan", "NoVisits", "100 Example Way", "Madison", null), null);
 
         testPet = clinicService.savePet(new Pet("Mittens", LocalDate.of(2012, 9, 4),
-                clinicService.findPetTypes().getFirst(), testOwner));
+                clinicService.findPetTypes().getFirst(), testOwner), testOwner.id());
         HttpResponse<Map<String, Object>> withoutVisits = download(testOwner.id());
 
         assertThat(withoutVisits.code()).isEqualTo(HttpStatus.OK.getCode());

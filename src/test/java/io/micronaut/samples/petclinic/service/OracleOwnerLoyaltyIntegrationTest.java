@@ -104,13 +104,13 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(1)
-    void ownerCreationVisitCreationAndVisitUpdatesMaintainTheExpectedPoints() {
+    void ownerCreationVisitCreationAndVisitUpdatesMaintainTheExpectedPoints() throws NotFoundEntityException {
         Owner owner = createOwner();
         assertThat(accountRepository.findByOwner(owner).orElseThrow().points()).isZero();
 
         Pet pet = createPet(owner);
         assertThatThrownBy(() -> clinicService.saveVisit(new Visit(null, null, "Invalid visit", pet,
-                Duration.ofMinutes(30), Period.ofMonths(6)))).isInstanceOf(RuntimeException.class);
+                Duration.ofMinutes(30), Period.ofMonths(6)), owner.id())).isInstanceOf(RuntimeException.class);
         assertThat(visitRepository.findByPetId(pet.id())).isEmpty();
         assertThat(accountRepository.findByOwner(owner).orElseThrow().points()).isZero();
 
@@ -118,11 +118,11 @@ class OracleOwnerLoyaltyIntegrationTest {
         assertThat(accountRepository.findByOwner(owner).orElseThrow().points()).isEqualTo(25L);
 
         clinicService.saveVisit(new Visit(visit.id(), visit.date(), "Updated description", visit.pet(),
-                visit.duration(), visit.period()));
+                visit.duration(), visit.period()), owner.id());
         assertThat(accountRepository.findByOwner(owner).orElseThrow().points()).isEqualTo(25L);
 
         Owner persisted = ownerRepository.findById(owner.id()).orElseThrow();
-        clinicService.saveOwner(persisted.withCity("Updated City"));
+        clinicService.saveOwner(persisted.withCity("Updated City"), owner.id());
         assertThat(accountRepository.findByOwner(owner).orElseThrow().points()).isEqualTo(25L);
     }
 
@@ -146,7 +146,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(2)
-    void fourVisitsRedeemOneVoucherAndSeventyFivePointsAreRejected() {
+    void fourVisitsRedeemOneVoucherAndSeventyFivePointsAreRejected() throws NotFoundEntityException {
         Owner owner = createOwner();
         Pet pet = createPet(owner);
         createVisits(pet, 4);
@@ -182,7 +182,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(3)
-    void ownerAndPetPathMustMatchBeforeAVisitCanEarnPoints() {
+    void ownerAndPetPathMustMatchBeforeAVisitCanEarnPoints() throws NotFoundEntityException {
         Owner owner = createOwner();
         Pet pet = createPet(owner);
         String body = """
@@ -275,14 +275,14 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(9)
-    void ownerDeletionRemovesItsAccountAndVouchers() {
+    void ownerDeletionRemovesItsAccountAndVouchers() throws NotFoundEntityException {
         Owner owner = createOwner();
         OwnerLoyaltyAccount ownerLoyaltyAccount = findOwnerLoyaltyAccount(owner);
 
         voucherRepository.save(new OwnerRewardVoucher(null, ownerLoyaltyAccount, "PET_CARE_REWARD", 100L,
                 LocalDateTime.now()));
 
-        clinicService.deleteOwner(owner);
+        clinicService.deleteOwner(owner, owner.id());
 
         assertThat(ownerRepository.findById(owner.id())).isEmpty();
         assertThat(accountRepository.findByOwner(owner)).isEmpty();
@@ -291,7 +291,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(8)
-    void accountReconciliationStartsExistingOwnersAtZeroWithoutHistoricalEarnings() {
+    void accountReconciliationStartsExistingOwnersAtZeroWithoutHistoricalEarnings() throws NotFoundEntityException {
         Owner owner = ownerRepository.save(new Owner("Existing", "Owner" + ThreadLocalRandom.current().nextInt(1_000_000),
                 "123 Test Street", "Madison", "6085551111"));
         Pet pet = createPet(owner);
@@ -307,7 +307,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(6)
-    void summaryReturnsOnlyTheTenNewestVouchersInDescendingDateOrder() {
+    void summaryReturnsOnlyTheTenNewestVouchersInDescendingDateOrder() throws NotFoundEntityException {
         Owner owner = createOwner();
         OwnerLoyaltyAccount ownerLoyaltyAccount = findOwnerLoyaltyAccount(owner);
         LocalDateTime firstDate = LocalDateTime.of(2025, 1, 1, 0, 0);
@@ -325,7 +325,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(7)
-    void ordinaryReservationMethodsApplyDeltasAfterCommitAndOwnerPageIsLocalized() {
+    void ordinaryReservationMethodsApplyDeltasAfterCommitAndOwnerPageIsLocalized() throws NotFoundEntityException {
         Owner owner = createOwner();
         OwnerLoyaltyAccount ownerLoyaltyAccount = findOwnerLoyaltyAccount(owner);
         incrementPoints(ownerLoyaltyAccount, 75L);
@@ -492,7 +492,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(19)
-    void rollingBackTheVisitAlsoRollsBackItsCredit() {
+    void rollingBackTheVisitAlsoRollsBackItsCredit() throws NotFoundEntityException {
         Owner owner = createOwner();
         Pet pet = createPet(owner);
         assertThatThrownBy(() -> transactions.executeWrite(status -> {
@@ -505,7 +505,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(20)
-    void vouchersWithTheSameTimestampAreOrderedByNewestId() {
+    void vouchersWithTheSameTimestampAreOrderedByNewestId() throws NotFoundEntityException {
         Owner owner = createOwner();
         OwnerLoyaltyAccount account = findOwnerLoyaltyAccount(owner);
         LocalDateTime timestamp = LocalDateTime.of(2025, 1, 1, 0, 0);
@@ -520,7 +520,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(21)
-    void loyaltyLabelsDatesAndInsufficientPointsUseTheSelectedLocale() {
+    void loyaltyLabelsDatesAndInsufficientPointsUseTheSelectedLocale() throws NotFoundEntityException {
         Owner owner = createOwner();
         OwnerLoyaltyAccount account = findOwnerLoyaltyAccount(owner);
         LocalDateTime timestamp = LocalDateTime.of(2025, 7, 14, 12, 0);
@@ -556,7 +556,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(22)
-    void invalidPointsCostsRejectRedemptionWithoutChangingTheBalance() {
+    void invalidPointsCostsRejectRedemptionWithoutChangingTheBalance() throws NotFoundEntityException {
         Owner owner = createOwner();
         OwnerLoyaltyAccount account = findOwnerLoyaltyAccount(owner);
         incrementPoints(account, 200L);
@@ -606,12 +606,12 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(25)
-    void redemptionOfAnAccountDeletedAfterLookupReportsNotFound() {
+    void redemptionOfAnAccountDeletedAfterLookupReportsNotFound() throws NotFoundEntityException {
         Owner owner = createOwner();
         OwnerLoyaltyAccount account = findOwnerLoyaltyAccount(owner);
         incrementPoints(account, 100L);
 
-        clinicService.deleteOwner(owner);
+        clinicService.deleteOwner(owner, owner.id());
 
         assertThatThrownBy(() -> redemptionService.redeem(account, 100L))
                 .isExactlyInstanceOf(NotFoundEntityException.class);
@@ -624,7 +624,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(26)
-    void redemptionServiceReportsInsufficientPointsWithoutChangingTheBalance() {
+    void redemptionServiceReportsInsufficientPointsWithoutChangingTheBalance() throws NotFoundEntityException {
         Owner owner = createOwner();
         OwnerLoyaltyAccount account = findOwnerLoyaltyAccount(owner);
         incrementPoints(account, 75L);
@@ -638,7 +638,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(27)
-    void reservedDebitBecomesVisibleOnlyAfterTransactionCommits() {
+    void reservedDebitBecomesVisibleOnlyAfterTransactionCommits() throws NotFoundEntityException {
         Owner owner = createOwner();
         OwnerLoyaltyAccount account = findOwnerLoyaltyAccount(owner);
         incrementPoints(account, 100L);
@@ -671,7 +671,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(29)
-    void firstNewVisitProvisionsAMissingAccountAndAwardsOnlyNewVisitPoints() {
+    void firstNewVisitProvisionsAMissingAccountAndAwardsOnlyNewVisitPoints() throws NotFoundEntityException {
         Owner owner = ownerRepository.save(new Owner("Existing", "VisitProvisioning", "123 Test Street",
                 "Madison", "6085551111"));
         Pet pet = createPet(owner);
@@ -692,7 +692,7 @@ class OracleOwnerLoyaltyIntegrationTest {
 
     @Test
     @Order(30)
-    void rollingBackAVisitAlsoRollsBackProvisioningItsMissingAccount() {
+    void rollingBackAVisitAlsoRollsBackProvisioningItsMissingAccount() throws NotFoundEntityException {
         Owner owner = ownerRepository.save(new Owner("Existing", "VisitProvisioningRollback", "123 Test Street",
                 "Madison", "6085551111"));
         Pet pet = createPet(owner);
@@ -734,20 +734,20 @@ class OracleOwnerLoyaltyIntegrationTest {
                 accountRepository.findByOwner(owner).orElseThrow());
     }
 
-    private Owner createOwner() {
+    private Owner createOwner() throws NotFoundEntityException {
         int suffix = ThreadLocalRandom.current().nextInt(1_000_000, 9_999_999);
         return clinicService.saveOwner(new Owner("Loyalty", "Owner" + suffix,
-                "123 Test Street", "Madison", "608" + suffix));
+                "123 Test Street", "Madison", "608" + suffix), null);
     }
 
-    private Pet createPet(Owner owner) {
+    private Pet createPet(Owner owner) throws NotFoundEntityException {
         PetType type = clinicService.findPetTypes().stream()
                 .filter(petType -> petType.name().equals("cat"))
                 .findFirst().orElseThrow();
-        return clinicService.savePet(new Pet("Pet" + owner.id(), LocalDate.of(2020, 1, 1), type, owner));
+        return clinicService.savePet(new Pet("Pet" + owner.id(), LocalDate.of(2020, 1, 1), type, owner), owner.id());
     }
 
-    private void createVisits(Pet pet, int count) {
+    private void createVisits(Pet pet, int count) throws NotFoundEntityException {
         for (int index = 1; index <= count; index++) {
             createVisit(pet, index);
         }
@@ -766,8 +766,8 @@ class OracleOwnerLoyaltyIntegrationTest {
         accountRepository.reserveDecrementPoints(account.id(), points);
     }
 
-    private Visit createVisit(Pet pet, int index) {
+    private Visit createVisit(Pet pet, int index) throws NotFoundEntityException {
         return clinicService.saveVisit(new Visit(LocalDate.of(2025, 1, index), "Visit " + index,
-                pet, Duration.ofMinutes(30), Period.ofMonths(6)));
+                pet, Duration.ofMinutes(30), Period.ofMonths(6)), pet.getOwnerId());
     }
 }

@@ -382,8 +382,10 @@ By default, `ClinicService.findOwnerById()` caches owners with their pets and vi
 grants on every lookup. The `oracle` profile uses Oracle Database and other profiles use
 Caffeine. Both limit the cache to 100 entries, with 60-second write expiry and 30-second access expiry.
 
-Controller writes use `@CacheInvalidate(value = "owner-details", parameters = "ownerId")`
-to evict the affected owner's entry. Vets stay uncached to keep ETags current. Pet-type
+`ClinicService` checks ownership before writing and uses
+`@CacheInvalidate(value = "owner-details", parameters = "ownerId")` to evict only the
+affected owner. New owners have no cached entry. The owner-care document endpoint evicts the updated
+owner after a successful request. Vets stay uncached to keep ETags current. Pet-type
 caching is deferred to keep this example focused on owner details.
 
 Start the Oracle profile:

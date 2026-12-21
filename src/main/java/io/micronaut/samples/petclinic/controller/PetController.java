@@ -1,6 +1,5 @@
 package io.micronaut.samples.petclinic.controller;
 
-import io.micronaut.cache.annotation.CacheInvalidate;
 import io.micronaut.http.BasicHttpAttributes;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
@@ -150,14 +149,13 @@ public class PetController {
     }
 
     /**
-     * Creates a pet and evicts its owner's cached details.
+     * Creates a pet.
      *
      * @param ownerId the owner ID
      * @param form    the pet form data
      * @return redirect to owner details
      */
     @Post(value = "/new", consumes = MediaType.APPLICATION_FORM_URLENCODED)
-    @CacheInvalidate(value = "owner-details", parameters = "ownerId")
     public HttpResponse<?> processCreationForm(@PathVariable Integer ownerId, @Valid @Body PetForm form)
             throws NotFoundEntityException {
         Owner owner = getOwner(ownerId);
@@ -173,7 +171,7 @@ public class PetController {
             pet = pet.withType(petType.get());
         }
 
-        clinicService.savePet(pet);
+        clinicService.savePet(pet, ownerId);
 
         URI uri = UriBuilder.of("/owners/{ownerId}").expand(Map.of("ownerId", ownerId));
         return HttpResponse.redirect(uri);
@@ -205,7 +203,7 @@ public class PetController {
     }
 
     /**
-     * Updates a pet belonging to the owner in the URL and evicts that owner's cached details.
+     * Updates a pet belonging to the owner in the URL.
      *
      * @param ownerId the owner ID
      * @param petId   the pet ID
@@ -213,7 +211,6 @@ public class PetController {
      * @return redirect to owner details
      */
     @Post(value = "/{petId}/edit", consumes = MediaType.APPLICATION_FORM_URLENCODED)
-    @CacheInvalidate(value = "owner-details", parameters = "ownerId")
     public HttpResponse<?> processUpdateForm(@PathVariable Integer ownerId,
                                              @PathVariable Integer petId,
                                              @Valid @Body PetForm form) throws NotFoundEntityException {
@@ -234,7 +231,7 @@ public class PetController {
             pet = pet.withType(petType.get());
         }
 
-        clinicService.savePet(pet);
+        clinicService.savePet(pet, ownerId);
 
         URI uri = UriBuilder.of("/owners/{ownerId}").expand(Map.of("ownerId", ownerId));
         return HttpResponse.redirect(uri);

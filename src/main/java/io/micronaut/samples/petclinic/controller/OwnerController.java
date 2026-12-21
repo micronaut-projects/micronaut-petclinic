@@ -1,6 +1,5 @@
 package io.micronaut.samples.petclinic.controller;
 
-import io.micronaut.cache.annotation.CacheInvalidate;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MediaType;
@@ -184,9 +183,9 @@ public class OwnerController {
      * @return redirect to owner details on success, or form with errors
      */
     @Post(value = "/new", consumes = MediaType.APPLICATION_FORM_URLENCODED)
-    public HttpResponse<?> processCreationForm(@Valid @Body OwnerForm form) {
+    public HttpResponse<?> processCreationForm(@Valid @Body OwnerForm form) throws NotFoundEntityException {
         Owner owner = formMapper.toOwner(form);
-        Owner savedOwner = clinicService.saveOwner(owner);
+        Owner savedOwner = clinicService.saveOwner(owner, null);
         URI uri = UriBuilder.of("/owners/{ownerId}").expand(Map.of("ownerId", savedOwner.id()));
         return HttpResponse.redirect(uri);
     }
@@ -248,20 +247,19 @@ public class OwnerController {
 
 
     /**
-     * Updates an existing owner and evicts that owner's cached details.
+     * Updates an existing owner.
      *
      * @param ownerId the owner ID
      * @param form    the updated owner form data
      * @return redirect to owner details on success
      */
     @Post(value = "/{ownerId}/edit", consumes = MediaType.APPLICATION_FORM_URLENCODED)
-    @CacheInvalidate(value = "owner-details", parameters = "ownerId")
     public HttpResponse<?> processUpdateOwnerForm(@PathVariable Integer ownerId, @Valid @Body OwnerForm form)
             throws NotFoundEntityException {
         Owner existingOwner = clinicService.findOwnerById(ownerId);
 
         Owner owner = formMapper.updateOwner(existingOwner, form);
-        clinicService.saveOwner(owner);
+        clinicService.saveOwner(owner, ownerId);
 
         URI uri = UriBuilder.of("/owners/{ownerId}").expand(Map.of("ownerId", ownerId));
         return HttpResponse.redirect(uri);

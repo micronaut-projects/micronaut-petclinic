@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.time.Period;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 import static io.micronaut.data.annotation.Join.Type.LEFT_FETCH;
 
@@ -20,6 +21,13 @@ import static io.micronaut.data.annotation.Join.Type.LEFT_FETCH;
  * Dialect-specific {@code @JdbcRepository} beans extend this interface.
  */
 public interface VisitRepository extends CrudRepository<Visit, Integer> {
+
+    /** Load the owner before a visit is edited or deleted. */
+    @Override
+    @Join(value = "pet", type = LEFT_FETCH)
+    @Join(value = "pet.type", type = LEFT_FETCH)
+    @Join(value = "pet.owner", type = LEFT_FETCH)
+    Optional<Visit> findById(Integer id);
 
     /**
      * Finds all visits with their pet and owner loaded for display and filtering.

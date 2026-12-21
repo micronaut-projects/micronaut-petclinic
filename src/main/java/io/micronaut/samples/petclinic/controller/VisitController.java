@@ -1,6 +1,5 @@
 package io.micronaut.samples.petclinic.controller;
 
-import io.micronaut.cache.annotation.CacheInvalidate;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MediaType;
@@ -122,7 +121,7 @@ public class VisitController {
     }
 
     /**
-     * Creates a visit and evicts its owner's cached details.
+     * Creates a visit.
      *
      * @param ownerId the owner ID
      * @param petId   the pet ID
@@ -130,7 +129,6 @@ public class VisitController {
      * @return redirect to owner details
      */
     @Post(value = "/new", consumes = MediaType.APPLICATION_JSON)
-    @CacheInvalidate(value = "owner-details", parameters = "ownerId")
     public HttpResponse<?> processNewVisitForm(@PathVariable Integer ownerId,
                                                 @PathVariable Integer petId,
                                                 @Valid @Body VisitForm form) throws NotFoundEntityException {
@@ -138,7 +136,7 @@ public class VisitController {
         validateOwnerPetPath(ownerId, pet);
 
         Visit visit = formMapper.toVisit(form).withPet(pet);
-        clinicService.saveVisit(visit);
+        clinicService.saveVisit(visit, ownerId);
 
         URI uri = UriBuilder.of("/owners/{ownerId}").expand(Map.of("ownerId", ownerId));
         return HttpResponse.redirect(uri);
