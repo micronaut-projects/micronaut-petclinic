@@ -2,15 +2,19 @@ package io.micronaut.samples.petclinic.service;
 
 import io.micronaut.cache.CacheManager;
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.env.Environment;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.MediaType;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.annotation.Client;
-import io.micronaut.samples.petclinic.ClinicServiceFixtures;
 import io.micronaut.samples.petclinic.model.Owner;
+import io.micronaut.samples.petclinic.model.Pet;
+import io.micronaut.samples.petclinic.model.PetType;
+import io.micronaut.samples.petclinic.model.Visit;
 import io.micronaut.samples.petclinic.oracle.model.OwnerCareView;
+import io.micronaut.samples.petclinic.repository.PetTypeRepository;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
@@ -23,11 +27,12 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
@@ -35,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 @MicronautTest(transactional = false)
 @Requires(env = "oracle")
+@Property(name = "petclinic.sample-data.enabled", value = "false")
 class OracleOwnerDetailsCacheIntegrationTest {
 
     private static final String CACHE_NAME = "owner-details";
@@ -44,7 +50,7 @@ class OracleOwnerDetailsCacheIntegrationTest {
     ClinicService clinicService;
 
     @Inject
-    ClinicServiceFixtures clinicServiceFixtures;
+    PetTypeRepository petTypeRepository;
 
     @Inject
     Environment environment;
@@ -62,7 +68,6 @@ class OracleOwnerDetailsCacheIntegrationTest {
     @BeforeEach
     @AfterEach
     void clearTestCache() {
-        // Cache tables outlive the application schema recreated by other test contexts.
         cacheManager.getCache(CACHE_NAME).invalidateAll();
     }
 
@@ -93,15 +98,14 @@ class OracleOwnerDetailsCacheIntegrationTest {
 
     @Test
     void ownerDetailsAreCachedByIdPersistAcrossContextsAndExpire() throws Exception {
-        Integer ownerId = clinicServiceFixtures.requiredOwner("Jean", "Coleman").id();
-        List<Integer> otherOwnerIds = clinicService.findAllOwners().stream()
-                .map(Owner::id)
-                .filter(id -> id != null && !id.equals(ownerId))
-                .distinct()
-                .limit(2)
-                .toList();
-        assertThat(ownerId).isNotNull();
-        assertThat(otherOwnerIds).hasSize(2);
+        Owner owner = clinicService.saveOwner(new Owner("Jean", "Coleman", "Lake St", "Monona", "6085552654"), null);
+        Integer ownerId = owner.id();
+        PetType cat = petTypeRepository.save(new PetType("cat"));
+        Pet pet = clinicService.savePet(new Pet("Samantha", LocalDate.of(2012, 9, 4), cat, owner), ownerId);
+        clinicService.saveVisit(new Visit(LocalDate.of(2026, 1, 5), "rabies shot", pet), ownerId);
+        clinicService.saveVisit(new Visit(LocalDate.of(2026, 1, 15), "neutered", pet), ownerId);
+        Owner secondOwner = clinicService.saveOwner(new Owner("Max", "Cole", "First St", "Madison", "6085552655"), null);
+        Owner thirdOwner = clinicService.saveOwner(new Owner("Sam", "Cole", "Second St", "Madison", "6085552656"), null);
 
         long startingEntries = entryCount();
         long startingHits = statistic("HIT_COUNT");
@@ -109,8 +113,8 @@ class OracleOwnerDetailsCacheIntegrationTest {
 
         Owner first = clinicService.findOwnerById(ownerId);
         assertThat(first.id()).isEqualTo(ownerId);
-        assertThat(first.getPets()).isNotEmpty();
-        assertThat(first.getPets()).anyMatch(pet -> !pet.getVisits().isEmpty());
+        assertThat(first.getPets()).hasSize(1);
+        assertThat(first.getPets().getFirst().getVisits()).hasSize(2);
         assertThat(entryCount()).isEqualTo(startingEntries + 1);
 
         Owner second = clinicService.findOwnerById(ownerId);
@@ -119,7 +123,16 @@ class OracleOwnerDetailsCacheIntegrationTest {
 
         try (ApplicationContext secondContext = secondContext()) {
             ClinicService serviceFromSecondContext = secondContext.getBean(ClinicService.class);
-            assertThat(serviceFromSecondContext.findOwnerById(ownerId)).isEqualTo(first);
+            Owner cached = serviceFromSecondContext.findOwnerById(ownerId);
+            assertThat(cached.id()).isEqualTo(ownerId);
+            assertThat(cached.getPets()).hasSize(1);
+            Pet cachedPet = cached.getPets().getFirst();
+            assertThat(cachedPet.name()).isEqualTo("Samantha");
+            assertThat(cachedPet.birthDate()).isEqualTo(LocalDate.of(2012, 9, 4));
+            assertThat(cachedPet.getVisits()).extracting(Visit::date, Visit::description)
+                    .containsExactly(
+                            tuple(LocalDate.of(2026, 1, 5), "rabies shot"),
+                            tuple(LocalDate.of(2026, 1, 15), "neutered"));
             awaitStatistics(startingHits + 2, startingMisses + 1);
         }
 
@@ -127,11 +140,11 @@ class OracleOwnerDetailsCacheIntegrationTest {
         assertThat(clinicService.findOwnerById(ownerId)).isEqualTo(first);
         awaitStatistics(startingHits + 2, startingMisses + 2);
 
-        clinicService.findOwnerById(otherOwnerIds.get(0));
+        clinicService.findOwnerById(secondOwner.id());
         assertThat(entryCount()).isEqualTo(startingEntries + 2);
         awaitStatistics(startingHits + 2, startingMisses + 3);
 
-        clinicService.findOwnerById(otherOwnerIds.get(1));
+        clinicService.findOwnerById(thirdOwner.id());
         assertThat(entryCount()).isEqualTo(startingEntries + 3);
         byte[] cleanupKeyHash = newestEntryHash();
         expireEntry(cleanupKeyHash);

@@ -64,7 +64,7 @@ public final class ProviderSelectingCacheManager implements CacheManager<Object>
      */
     @Override
     public Set<String> getCacheNames() {
-        return caches.keySet();
+        return Set.copyOf(caches.keySet());
     }
 
     /**

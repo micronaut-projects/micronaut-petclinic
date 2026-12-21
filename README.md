@@ -417,8 +417,10 @@ WHERE JOB_NAME = 'PETCLINIC_CACHE_CLEANUP_OWNER_DETAILS';
 ```
 
 Hits query Oracle's cache tables while avoiding the owner, pet, and visit queries.
-Statistics update asynchronously; cleanup runs every 10 seconds. Entries survive application
-restarts when reusing the same database.
+Statistics update asynchronously and cleanup runs every 10 seconds. The Oracle profile
+clears `owner-details` on startup when `CREATE_DROP` recreates the owner tables, since
+new owners can reuse old IDs. With `schema-generate: NONE`, contexts using the same
+database can share unexpired entries.
 
 ### Oracle semantic chunk retrieval
 
@@ -464,8 +466,10 @@ same prerequisite on external MySQL servers before starting the app.
 ### Oracle booking transactions: priority and sessionless holds
 
 With the Oracle profile running, open <http://localhost:8080/oracle/transaction-priority>.
-Sample data provides two appointments, without calendar or time-slot management.
-The page lists all available appointments in display order.
+Sample data provides two appointments for transaction priority and two separate
+appointments for sessionless holds. Each scenario has its own reset. Resetting one
+leaves the other unchanged. The page lists available appointments in display order
+without calendar or time-slot management.
 
 1. Choose an available appointment and start **regular booking (LOW)**. It locks
    the row and pauses for 15 seconds to simulate checkout.

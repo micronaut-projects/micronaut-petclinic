@@ -37,33 +37,40 @@ class CaffeineOwnerDetailsCacheTest {
 
     @Test
     void repeatedLookupsReuseCachedDetailsUntilTheCacheIsCleared() throws NotFoundEntityException {
-        Owner original = createOwner("First");
-        assertThat(clinicService.findOwnerById(original.id())).isEqualTo(original);
+        Owner original = createOwner("First", "Original address");
+        assertThat(clinicService.findOwnerById(original.id()).address()).isEqualTo("Original address");
 
-        Owner updated = ownerRepository.update(original.withAddress("Updated address"));
-        assertThat(ownerRepository.findById(original.id())).contains(updated);
-        assertThat(clinicService.findOwnerById(original.id())).isEqualTo(original);
+        ownerRepository.update(original.withAddress("Updated address"));
+        assertThat(ownerRepository.findById(original.id()).orElseThrow().address()).isEqualTo("Updated address");
+        assertThat(clinicService.findOwnerById(original.id()).address()).isEqualTo("Original address");
 
-        cacheManager.getCache("owner-details").invalidateAll();
-        assertThat(clinicService.findOwnerById(original.id())).isEqualTo(updated);
+        cacheManager.getCache("owner-details").invalidate(original.id());
+        assertThat(clinicService.findOwnerById(original.id()).address()).isEqualTo("Updated address");
     }
 
     @Test
     void differentOwnerIdsHaveIndependentCacheEntries() throws NotFoundEntityException {
-        Owner first = createOwner("First");
-        Owner second = createOwner("Second");
-        assertThat(clinicService.findOwnerById(first.id())).isEqualTo(first);
-        assertThat(clinicService.findOwnerById(second.id())).isEqualTo(second);
+        Owner first = createOwner("First", "First address");
+        Owner second = createOwner("Second", "Second address");
+        assertThat(clinicService.findOwnerById(first.id()).address()).isEqualTo("First address");
+        assertThat(clinicService.findOwnerById(second.id()).address()).isEqualTo("Second address");
 
         ownerRepository.update(first.withAddress("Updated first address"));
         ownerRepository.update(second.withAddress("Updated second address"));
 
-        assertThat(clinicService.findOwnerById(first.id())).isEqualTo(first);
-        assertThat(clinicService.findOwnerById(second.id())).isEqualTo(second);
+        assertThat(clinicService.findOwnerById(first.id()).address()).isEqualTo("First address");
+        assertThat(clinicService.findOwnerById(second.id()).address()).isEqualTo("Second address");
+
+        cacheManager.getCache("owner-details").invalidate(first.id());
+        assertThat(clinicService.findOwnerById(first.id()).address()).isEqualTo("Updated first address");
+        assertThat(clinicService.findOwnerById(second.id()).address()).isEqualTo("Second address");
+
+        cacheManager.getCache("owner-details").invalidate(second.id());
+        assertThat(clinicService.findOwnerById(second.id()).address()).isEqualTo("Updated second address");
     }
 
-    private Owner createOwner(String firstName) {
+    private Owner createOwner(String firstName, String address) {
         return ownerRepository.save(new Owner(
-                firstName, "CacheTest", "Original address", "Madison", "1234567890"));
+                firstName, "CacheTest", address, "Madison", "1234567890"));
     }
 }
