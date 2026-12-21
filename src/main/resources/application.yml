@@ -30,8 +30,9 @@ micronaut:
         access:
           - isAnonymous()
 
-# Sample data configuration
 petclinic:
+  owner-details-cache:
+    enabled: true
   sample-data:
     enabled: true
 

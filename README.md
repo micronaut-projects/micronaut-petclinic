@@ -376,8 +376,10 @@ curl -X POST http://localhost:8080/clinics/intersects \
 
 ### Micronaut Cache showcase
 
-`ClinicService.findOwnerById()` caches owners with their pets and visits in `owner-details`,
-keyed by owner ID. The `oracle` environment uses Oracle Database; other environments use
+By default, `ClinicService.findOwnerById()` caches owners with their pets and visits in
+`owner-details`, keyed by owner ID. The `oracle-deepsec` profile sets
+`petclinic.owner-details-cache.enabled` to `false` so Oracle evaluates the current user's
+grants on every lookup. The `oracle` profile uses Oracle Database and other profiles use
 Caffeine. Both limit the cache to 100 entries, with 60-second write expiry and 30-second access expiry.
 
 Controller writes use `@CacheInvalidate(value = "owner-details", parameters = "ownerId")`

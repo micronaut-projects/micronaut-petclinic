@@ -74,9 +74,10 @@ public class ClinicService {
     // ========== Owner Operations ==========
 
     /**
-     * Finds an owner by ID, including its pets and visit history. The result is cached as {@code owner-details}.
+     * Finds an owner by ID, including its pets and visit history.
      *
-     * <p>The cache uses Oracle in the {@code oracle} environment and Caffeine otherwise.
+     * <p>The {@code oracle-deepsec} profile bypasses the owner cache so Oracle evaluates each user's grants.
+     * When enabled, {@code owner-details} uses Oracle in the {@code oracle} environment and Caffeine otherwise.
      * Owner edits, pet saves, visit creation, and owner-care document updates through the controllers
      * invalidate the entry keyed by the owner ID in the URL, so the next read loads the saved details.</p>
      *
@@ -84,7 +85,7 @@ public class ClinicService {
      * @return the persisted owner
      * @throws NotFoundEntityException if the owner does not exist
      */
-    @Cacheable("owner-details")
+    @Cacheable(value = "owner-details", condition = "#{env['petclinic.owner-details-cache.enabled'] == 'true'}")
     public Owner findOwnerById(Integer id) throws NotFoundEntityException {
         return ownerRepository.findById(id).orElseThrow(NotFoundEntityException::new);
     }
