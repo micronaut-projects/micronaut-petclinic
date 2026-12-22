@@ -1,5 +1,8 @@
 package io.micronaut.samples.petclinic.service;
 
+import io.micronaut.cache.annotation.CacheInvalidate;
+import io.micronaut.cache.annotation.Cacheable;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Sort;
 import io.micronaut.data.model.geo.LineString;
 import io.micronaut.data.model.geo.Point;
@@ -73,11 +76,17 @@ public class ClinicService {
     // ========== Owner Operations ==========
 
     /**
-     * Find an owner by ID.
+     * Finds an owner by ID, including its pets and visit history.
+     *
+     * <p>The {@code oracle-deepsec} profile bypasses the owner cache so Oracle evaluates each user's grants.
+     * When enabled, {@code owner-details} uses Oracle in the {@code oracle} environment and Caffeine otherwise.
+     * Owner, pet and visit writes invalidate the affected owner's entry.</p>
+     *
      * @param id the owner ID
      * @return the persisted owner
      * @throws NotFoundEntityException if the owner does not exist
      */
+    @Cacheable(value = "owner-details", condition = "#{env['petclinic.owner-details-cache.enabled'] == 'true'}")
     public Owner findOwnerById(Integer id) throws NotFoundEntityException {
         return ownerRepository.findById(id).orElseThrow(NotFoundEntityException::new);
     }
@@ -103,27 +112,36 @@ public class ClinicService {
      * Saves an owner, creating its loyalty account in the same transaction when enabled.
      * Updating an owner leaves the separate loyalty balance unchanged.
      * @param owner the owner to save
+     * @param ownerId the owner ID, or null for a new owner
      * @return the persisted owner returned by the repository
+     * @throws NotFoundEntityException if the owner ID does not match the supplied owner
      */
     @Transactional
-    public Owner saveOwner(Owner owner) {
+    @CacheInvalidate(value = "owner-details", parameters = "ownerId", condition = "#{#ownerId != null}")
+    public Owner saveOwner(Owner owner, @Nullable Integer ownerId) throws NotFoundEntityException {
+        if (!Objects.equals(ownerId, owner.id())) {
+            throw new NotFoundEntityException();
+        }
         if (owner.isNew()) {
             Owner saved = ownerRepository.save(owner);
             ownerLoyaltyService.createAccount(saved);
             return saved;
-        } else {
-            return ownerRepository.update(owner);
         }
+        return ownerRepository.update(owner);
     }
 
     /**
      * Deletes an owner and its loyalty data in the same transaction.
      * @param owner the persisted owner to delete
+     * @throws NotFoundEntityException if the owner has no ID
      */
     @Transactional
-    public void deleteOwner(Owner owner) {
+    public void deleteOwner(@NonNull Owner owner) throws NotFoundEntityException {
+        if (owner.id() == null) {
+            throw new NotFoundEntityException();
+        }
         ownerLoyaltyService.deleteOwnerData(owner);
-        ownerRepository.delete(owner);
+        ownerRepository.deleteById(owner.id());
     }
 
     // ========== Pet Operations ==========
@@ -149,23 +167,39 @@ public class ClinicService {
     /**
      * Save a pet (create or update).
      * @param pet the pet to save
+     * @param ownerId the expected owner ID
      * @return the persisted pet returned by the repository
+     * @throws NotFoundEntityException if the record is missing or does not belong to the specified owner
      */
     @Transactional
-    public Pet savePet(Pet pet) {
+    @CacheInvalidate(value = "owner-details", parameters = "ownerId")
+    public Pet savePet(Pet pet, Integer ownerId) throws NotFoundEntityException {
+        if (ownerId == null || pet.getOwner() == null || !ownerId.equals(pet.getOwnerId())) {
+            throw new NotFoundEntityException();
+        }
         if (pet.isNew()) {
             return petRepository.save(pet);
-        } else {
-            return petRepository.update(pet);
         }
+        Pet existing = findPetById(pet.id());
+        if (!ownerId.equals(existing.getOwnerId())) {
+            throw new NotFoundEntityException();
+        }
+        return petRepository.update(pet);
     }
 
     /**
      * Delete a pet by ID.
      * @param id the pet ID
+     * @param ownerId the expected owner ID
+     * @throws NotFoundEntityException if the record is missing or does not belong to the specified owner
      */
     @Transactional
-    public void deletePet(Integer id) {
+    @CacheInvalidate(value = "owner-details", parameters = "ownerId")
+    public void deletePet(Integer id, Integer ownerId) throws NotFoundEntityException {
+        Pet pet = findPetById(id);
+        if (ownerId == null || pet.getOwner() == null || !ownerId.equals(pet.getOwnerId())) {
+            throw new NotFoundEntityException();
+        }
         petRepository.deleteById(id);
     }
 
@@ -227,25 +261,46 @@ public class ClinicService {
      * Saves a visit, awarding loyalty points only for a newly inserted visit.
      * The visit and credit share one transaction; editing a visit earns no further points.
      * @param visit the visit to save
+     * @param ownerId the expected owner ID
      * @return the persisted visit returned by the repository
+     * @throws NotFoundEntityException if the record is missing or does not belong to the specified owner
      */
     @Transactional
-    public Visit saveVisit(Visit visit) {
+    @CacheInvalidate(value = "owner-details", parameters = "ownerId")
+    public Visit saveVisit(Visit visit, Integer ownerId) throws NotFoundEntityException {
+        if (visit.pet() == null || visit.pet().id() == null) {
+            throw new NotFoundEntityException();
+        }
+        Pet pet = findPetById(visit.getPetId());
+        if (ownerId == null || pet.getOwner() == null || !ownerId.equals(pet.getOwnerId())) {
+            throw new NotFoundEntityException();
+        }
         if (!visit.isNew()) {
+            Visit existing = findVisitById(visit.id()).orElseThrow(NotFoundEntityException::new);
+            if (!ownerId.equals(existing.pet().getOwnerId())) {
+                throw new NotFoundEntityException();
+            }
             return visitRepository.update(visit);
         }
 
         Visit saved = visitRepository.save(visit);
-        ownerLoyaltyService.awardVisit(saved.pet().getOwner());
+        ownerLoyaltyService.awardVisit(pet.getOwner());
         return saved;
     }
 
     /**
      * Deletes a visit by ID without reversing any previously earned loyalty points.
      * @param id the visit ID
+     * @param ownerId the expected owner ID
+     * @throws NotFoundEntityException if the record is missing or does not belong to the specified owner
      */
     @Transactional
-    public void deleteVisit(Integer id) {
+    @CacheInvalidate(value = "owner-details", parameters = "ownerId")
+    public void deleteVisit(Integer id, Integer ownerId) throws NotFoundEntityException {
+        Visit visit = findVisitById(id).orElseThrow(NotFoundEntityException::new);
+        if (ownerId == null || visit.pet() == null || !ownerId.equals(visit.pet().getOwnerId())) {
+            throw new NotFoundEntityException();
+        }
         visitRepository.deleteById(id);
     }
 

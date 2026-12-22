@@ -69,6 +69,9 @@ datasources:
     driver-class-name: oracle.jdbc.OracleDriver
 
 petclinic:
+  # Oracle must evaluate the current user's grants on every owner lookup.
+  owner-details-cache:
+    enabled: false
   # DeepSec schema/data are initialized by the Compose SQL migration before
   # the terminal-launched application starts.
   sample-data:

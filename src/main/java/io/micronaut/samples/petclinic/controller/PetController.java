@@ -20,6 +20,8 @@ import io.micronaut.samples.petclinic.model.Owner;
 import io.micronaut.samples.petclinic.model.Pet;
 import io.micronaut.samples.petclinic.model.PetType;
 import io.micronaut.samples.petclinic.service.ClinicService;
+import io.micronaut.scheduling.TaskExecutors;
+import io.micronaut.scheduling.annotation.ExecuteOn;
 import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.rules.SecurityRule;
 import io.micronaut.views.ModelAndView;
@@ -30,6 +32,7 @@ import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -37,6 +40,7 @@ import java.util.Optional;
  * Handles CRUD operations for pets within the context of their owners.
  */
 @Controller("/owners/{ownerId}/pets")
+@ExecuteOn(TaskExecutors.BLOCKING)
 @Secured(SecurityRule.IS_ANONYMOUS)
 public class PetController {
 
@@ -145,7 +149,7 @@ public class PetController {
     }
 
     /**
-     * Process the form to create a new pet.
+     * Creates a pet.
      *
      * @param ownerId the owner ID
      * @param form    the pet form data
@@ -167,7 +171,7 @@ public class PetController {
             pet = pet.withType(petType.get());
         }
 
-        clinicService.savePet(pet);
+        clinicService.savePet(pet, ownerId);
 
         URI uri = UriBuilder.of("/owners/{ownerId}").expand(Map.of("ownerId", ownerId));
         return HttpResponse.redirect(uri);
@@ -199,7 +203,7 @@ public class PetController {
     }
 
     /**
-     * Process the form to update an existing pet.
+     * Updates a pet belonging to the owner in the URL.
      *
      * @param ownerId the owner ID
      * @param petId   the pet ID
@@ -212,6 +216,9 @@ public class PetController {
                                              @Valid @Body PetForm form) throws NotFoundEntityException {
         Owner owner = getOwner(ownerId);
         Pet existingPet = clinicService.findPetById(petId);
+        if (!Objects.equals(ownerId, existingPet.getOwnerId())) {
+            throw new NotFoundEntityException();
+        }
 
         Pet pet = formMapper.updatePet(existingPet, form).withOwner(owner);
 
@@ -224,7 +231,7 @@ public class PetController {
             pet = pet.withType(petType.get());
         }
 
-        clinicService.savePet(pet);
+        clinicService.savePet(pet, ownerId);
 
         URI uri = UriBuilder.of("/owners/{ownerId}").expand(Map.of("ownerId", ownerId));
         return HttpResponse.redirect(uri);

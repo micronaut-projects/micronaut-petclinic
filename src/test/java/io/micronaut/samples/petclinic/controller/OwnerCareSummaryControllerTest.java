@@ -39,9 +39,9 @@ class OwnerCareSummaryControllerTest {
     private Pet testPet;
 
     @AfterEach
-    void deleteTestData() {
+    void deleteTestData() throws NotFoundEntityException {
         if (testPet != null) {
-            clinicService.deletePet(testPet.id());
+            clinicService.deletePet(testPet.id(), testOwner.id());
         }
         if (testOwner != null) {
             clinicService.deleteOwner(testOwner);
@@ -89,18 +89,24 @@ class OwnerCareSummaryControllerTest {
     }
 
     @Test
-    void preservesRequiredEmptyCollectionsAndNullableTelephone() {
+    void preservesRequiredEmptyCollectionsAndNullableTelephone() throws NotFoundEntityException {
         testOwner = clinicService.saveOwner(new Owner(
-                "Morgan", "NoPets", "100 Example Way", "Madison", null));
+                "Morgan", "NoPets", "100 Example Way", "Madison", null), null);
 
         HttpResponse<Map<String, Object>> withoutPets = download(testOwner.id());
 
         assertThat(withoutPets.code()).isEqualTo(HttpStatus.OK.getCode());
         assertThat(withoutPets.body()).containsEntry("_id", testOwner.id()).containsEntry("pets", List.of());
         assertThat(withoutPets.body().get("telephone")).isNull();
+    }
+
+    @Test
+    void preservesRequiredEmptyVisitsForAPet() throws NotFoundEntityException {
+        testOwner = clinicService.saveOwner(new Owner(
+                "Morgan", "NoVisits", "100 Example Way", "Madison", null), null);
 
         testPet = clinicService.savePet(new Pet("Mittens", LocalDate.of(2012, 9, 4),
-                clinicService.findPetTypes().getFirst(), testOwner));
+                clinicService.findPetTypes().getFirst(), testOwner), testOwner.id());
         HttpResponse<Map<String, Object>> withoutVisits = download(testOwner.id());
 
         assertThat(withoutVisits.code()).isEqualTo(HttpStatus.OK.getCode());

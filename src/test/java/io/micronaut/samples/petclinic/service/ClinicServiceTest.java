@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -64,10 +63,10 @@ class ClinicServiceTest {
     }
 
     @Test
-    void shouldSaveNewOwner() {
+    void shouldSaveNewOwner() throws NotFoundEntityException {
         Owner owner = new Owner("John", "Doe", "123 Main St", "Springfield", "1234567890");
 
-        Owner savedOwner = clinicService.saveOwner(owner);
+        Owner savedOwner = clinicService.saveOwner(owner, null);
 
         assertThat(savedOwner.id()).isNotNull();
         assertThat(savedOwner.getFirstName()).isEqualTo("John");
@@ -103,11 +102,13 @@ class ClinicServiceTest {
     void shouldFindPetById() throws NotFoundEntityException {
         Pet leo = clinicServiceFixtures.requiredPet("George", "Franklin", "Leo");
         Pet found = clinicService.findPetById(leo.id());
+        assertThat(found).isNotNull();
+        assertThat(found.name()).isEqualTo("Leo");
         assertThat(found.name()).isEqualTo("Leo");
     }
 
     @Test
-    void shouldSaveNewPet() {
+    void shouldSaveNewPet() throws NotFoundEntityException {
         Owner owner = clinicServiceFixtures.requiredOwner("George", "Franklin");
         PetType catType = clinicService.findPetTypes().stream()
                 .filter(t -> t.name().equals("cat"))
@@ -115,17 +116,17 @@ class ClinicServiceTest {
                 .orElseThrow();
 
         Pet pet = new Pet("Whiskers", LocalDate.of(2023, 1, 1), catType, owner);
-        Pet savedPet = clinicService.savePet(pet);
+        Pet savedPet = clinicService.savePet(pet, owner.id());
 
         assertThat(savedPet.id()).isNotNull();
         assertThat(savedPet.name()).isEqualTo("Whiskers");
     }
 
     @Test
-    void shouldSaveNewVisit() {
+    void shouldSaveNewVisit() throws NotFoundEntityException {
         Pet leo = clinicServiceFixtures.requiredPet("George", "Franklin", "Leo");
         Visit visit = new Visit(LocalDate.now(), "Annual checkup", leo);
-        Visit savedVisit = clinicService.saveVisit(visit);
+        Visit savedVisit = clinicService.saveVisit(visit, leo.getOwnerId());
 
         assertThat(savedVisit.id()).isNotNull();
         assertThat(savedVisit.description()).isEqualTo("Annual checkup");

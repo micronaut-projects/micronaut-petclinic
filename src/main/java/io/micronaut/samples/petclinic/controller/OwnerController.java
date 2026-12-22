@@ -18,6 +18,8 @@ import io.micronaut.samples.petclinic.mapper.FormMapper;
 import io.micronaut.samples.petclinic.model.Owner;
 import io.micronaut.samples.petclinic.service.ClinicService;
 import io.micronaut.samples.petclinic.service.OwnerLoyaltyService;
+import io.micronaut.scheduling.TaskExecutors;
+import io.micronaut.scheduling.annotation.ExecuteOn;
 import io.micronaut.security.annotation.Secured;
 import io.micronaut.security.rules.SecurityRule;
 import io.micronaut.views.View;
@@ -36,6 +38,7 @@ import java.util.Map;
  * Handles CRUD operations and searching for pet owners.
  */
 @Controller("/owners")
+@ExecuteOn(TaskExecutors.BLOCKING)
 @Secured(SecurityRule.IS_ANONYMOUS)
 public class OwnerController {
 
@@ -180,9 +183,9 @@ public class OwnerController {
      * @return redirect to owner details on success, or form with errors
      */
     @Post(value = "/new", consumes = MediaType.APPLICATION_FORM_URLENCODED)
-    public HttpResponse<?> processCreationForm(@Valid @Body OwnerForm form) {
+    public HttpResponse<?> processCreationForm(@Valid @Body OwnerForm form) throws NotFoundEntityException {
         Owner owner = formMapper.toOwner(form);
-        Owner savedOwner = clinicService.saveOwner(owner);
+        Owner savedOwner = clinicService.saveOwner(owner, null);
         URI uri = UriBuilder.of("/owners/{ownerId}").expand(Map.of("ownerId", savedOwner.id()));
         return HttpResponse.redirect(uri);
     }
@@ -219,7 +222,7 @@ public class OwnerController {
         );
     }
 
-    /**
+	/**
      * Display the form to edit an existing owner.
      *
      * @param ownerId the owner ID
@@ -244,7 +247,7 @@ public class OwnerController {
 
 
     /**
-     * Process the form to update an existing owner.
+     * Updates an existing owner.
      *
      * @param ownerId the owner ID
      * @param form    the updated owner form data
@@ -256,7 +259,7 @@ public class OwnerController {
         Owner existingOwner = clinicService.findOwnerById(ownerId);
 
         Owner owner = formMapper.updateOwner(existingOwner, form);
-        clinicService.saveOwner(owner);
+        clinicService.saveOwner(owner, ownerId);
 
         URI uri = UriBuilder.of("/owners/{ownerId}").expand(Map.of("ownerId", ownerId));
         return HttpResponse.redirect(uri);
