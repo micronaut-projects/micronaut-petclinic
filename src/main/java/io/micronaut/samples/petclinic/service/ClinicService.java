@@ -126,25 +126,22 @@ public class ClinicService {
             Owner saved = ownerRepository.save(owner);
             ownerLoyaltyService.createAccount(saved);
             return saved;
-        } else {
-            return ownerRepository.update(owner);
         }
+        return ownerRepository.update(owner);
     }
 
     /**
      * Deletes an owner and its loyalty data in the same transaction.
      * @param owner the persisted owner to delete
-     * @param ownerId the expected owner ID
-     * @throws NotFoundEntityException if the owner ID does not match the supplied owner
+     * @throws NotFoundEntityException if the owner has no ID
      */
     @Transactional
-    @CacheInvalidate(value = "owner-details", parameters = "ownerId")
-    public void deleteOwner(Owner owner, Integer ownerId) throws NotFoundEntityException {
-        if (ownerId == null || !ownerId.equals(owner.id())) {
+    public void deleteOwner(@NonNull Owner owner) throws NotFoundEntityException {
+        if (owner.id() == null) {
             throw new NotFoundEntityException();
         }
         ownerLoyaltyService.deleteOwnerData(owner);
-        ownerRepository.delete(owner);
+        ownerRepository.deleteById(owner.id());
     }
 
     // ========== Pet Operations ==========

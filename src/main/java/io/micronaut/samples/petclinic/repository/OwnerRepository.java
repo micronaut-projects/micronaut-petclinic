@@ -1,5 +1,6 @@
 package io.micronaut.samples.petclinic.repository;
 
+import io.micronaut.cache.annotation.CacheInvalidate;
 import io.micronaut.data.annotation.Join;
 import static io.micronaut.data.annotation.Join.Type.LEFT_FETCH;
 import io.micronaut.data.repository.CrudRepository;
@@ -15,6 +16,11 @@ import java.util.Optional;
  * Dialect-specific {@code @JdbcRepository} beans extend this interface.
  */
 public interface OwnerRepository extends CrudRepository<Owner, Integer> {
+
+    /** Delete the owner and evict the cached details keyed by the same ID. */
+    @Override
+    @CacheInvalidate("owner-details")
+    void deleteById(Integer ownerId);
 
     /**
      * Find owners by last name, using a case-insensitive LIKE search.

@@ -382,11 +382,22 @@ By default, `ClinicService.findOwnerById()` caches owners with their pets and vi
 grants on every lookup. The `oracle` profile uses Oracle Database and other profiles use
 Caffeine. Both limit the cache to 100 entries, with 60-second write expiry and 30-second access expiry.
 
-`ClinicService` checks ownership before writing and uses
-`@CacheInvalidate(value = "owner-details", parameters = "ownerId")` to evict only the
-affected owner. New owners have no cached entry. The owner-care document endpoint evicts the updated
-owner after a successful request. Vets stay uncached to keep ETags current. Pet-type
+`ClinicService.deleteOwner(owner)` removes loyalty data and calls
+`OwnerRepository.deleteById(owner.id())`. The repository's `@CacheInvalidate`
+uses that ID as the cache key. Other writes in `ClinicService` select the key
+with `parameters = "ownerId"`.
+The owner-care document endpoint evicts the updated owner after a successful request.
+Vets stay uncached to keep ETags current. Pet-type
 caching is deferred to keep this example focused on owner details.
+
+This sample uses Micronaut's default eviction timing. If an annotated method returns
+before the enclosing transaction commits, another request can read the old data
+and cache it again. That entry can stay stale until it expires or another write evicts it.
+
+**Updating callers for 1.0.0-SNAPSHOT.** Use `saveOwner(owner, null)` for creation and
+`saveOwner(owner, ownerId)` for edits. Pass `ownerId` as the second argument to
+`savePet`, `deletePet`, `saveVisit` and `deleteVisit`. These methods check ownership
+and report missing records or mismatches with the checked `NotFoundEntityException`.
 
 Start the Oracle profile:
 

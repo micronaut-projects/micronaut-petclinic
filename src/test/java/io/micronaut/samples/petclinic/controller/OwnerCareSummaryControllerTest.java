@@ -44,7 +44,7 @@ class OwnerCareSummaryControllerTest {
             clinicService.deletePet(testPet.id(), testOwner.id());
         }
         if (testOwner != null) {
-            clinicService.deleteOwner(testOwner, testOwner.id());
+            clinicService.deleteOwner(testOwner);
         }
     }
 

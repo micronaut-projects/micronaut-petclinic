@@ -66,7 +66,7 @@ class OwnerDetailsCacheInvalidationTest {
                     }
                     clinicService.deletePet(pet.id(), owner.id());
                 }
-                clinicService.deleteOwner(persisted.withPets(List.of()), owner.id());
+                clinicService.deleteOwner(persisted);
             }
         }
         clearCache();
@@ -79,10 +79,11 @@ class OwnerDetailsCacheInvalidationTest {
         cachedOwner(unrelated.id());
         cachedOwner(owner.id());
 
-        Owner updated = clinicService.saveOwner(owner.withAddress("Updated address"), owner.id());
+        clinicService.saveOwner(owner.withAddress("Updated address"), owner.id());
         assertThat(cachedOwner(owner.id()).address()).isEqualTo("Updated address");
 
-        clinicService.deleteOwner(updated, owner.id());
+        clinicService.deleteOwner(owner);
+        assertInvalidated(owner.id());
         assertThatThrownBy(() -> clinicService.findOwnerById(owner.id()))
                 .isInstanceOf(NotFoundEntityException.class);
         assertStillCached(unrelated.id());
@@ -125,8 +126,6 @@ class OwnerDetailsCacheInvalidationTest {
         cachedOwner(other.id());
 
         assertThatThrownBy(() -> clinicService.saveOwner(owner, other.id()))
-                .isInstanceOf(NotFoundEntityException.class);
-        assertThatThrownBy(() -> clinicService.deleteOwner(owner, other.id()))
                 .isInstanceOf(NotFoundEntityException.class);
         assertThatThrownBy(() -> clinicService.savePet(pet.withOwner(other), other.id()))
                 .isInstanceOf(NotFoundEntityException.class);

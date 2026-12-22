@@ -282,7 +282,7 @@ class OracleOwnerLoyaltyIntegrationTest {
         voucherRepository.save(new OwnerRewardVoucher(null, ownerLoyaltyAccount, "PET_CARE_REWARD", 100L,
                 LocalDateTime.now()));
 
-        clinicService.deleteOwner(owner, owner.id());
+        clinicService.deleteOwner(owner);
 
         assertThat(ownerRepository.findById(owner.id())).isEmpty();
         assertThat(accountRepository.findByOwner(owner)).isEmpty();
@@ -611,7 +611,7 @@ class OracleOwnerLoyaltyIntegrationTest {
         OwnerLoyaltyAccount account = findOwnerLoyaltyAccount(owner);
         incrementPoints(account, 100L);
 
-        clinicService.deleteOwner(owner, owner.id());
+        clinicService.deleteOwner(owner);
 
         assertThatThrownBy(() -> redemptionService.redeem(account, 100L))
                 .isExactlyInstanceOf(NotFoundEntityException.class);

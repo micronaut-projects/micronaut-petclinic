@@ -9,6 +9,8 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.MediaType;
 import io.micronaut.http.client.HttpClient;
 import io.micronaut.http.client.annotation.Client;
+import io.micronaut.jdbc.DataSourceResolver;
+import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.samples.petclinic.model.Owner;
 import io.micronaut.samples.petclinic.model.Pet;
 import io.micronaut.samples.petclinic.model.PetType;
@@ -18,11 +20,13 @@ import io.micronaut.samples.petclinic.repository.PetTypeRepository;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.Test;
 
+import javax.sql.DataSource;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -38,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 /**
  * Oracle integration coverage for owner-detail cache keys, serialization, and persistence.
  */
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @MicronautTest(transactional = false)
 @Requires(env = "oracle")
 @Property(name = "petclinic.sample-data.enabled", value = "false")
@@ -56,6 +61,12 @@ class OracleOwnerDetailsCacheIntegrationTest {
     Environment environment;
 
     @Inject
+    DataSource dataSource;
+
+    @Inject
+    DataSourceResolver dataSourceResolver;
+
+    @Inject
     CacheManager<?> cacheManager;
 
     @Inject
@@ -65,7 +76,6 @@ class OracleOwnerDetailsCacheIntegrationTest {
     @Client("/")
     HttpClient client;
 
-    @BeforeEach
     @AfterEach
     void clearTestCache() {
         cacheManager.getCache(CACHE_NAME).invalidateAll();
@@ -92,7 +102,7 @@ class OracleOwnerDetailsCacheIntegrationTest {
             assertThat(refreshed.city()).isEqualTo("Updated city");
             assertThat(cacheManager.getCache(CACHE_NAME).get(owner.id(), Owner.class)).contains(refreshed);
         } finally {
-            clinicService.deleteOwner(owner, owner.id());
+            clinicService.deleteOwner(owner);
         }
     }
 
@@ -121,8 +131,8 @@ class OracleOwnerDetailsCacheIntegrationTest {
         assertThat(second).isEqualTo(first);
         awaitStatistics(startingHits + 1, startingMisses + 1);
 
-        try (ApplicationContext secondContext = secondContext()) {
-            ClinicService serviceFromSecondContext = secondContext.getBean(ClinicService.class);
+        try (EmbeddedServer secondServer = startServer("NONE")) {
+            ClinicService serviceFromSecondContext = secondServer.getApplicationContext().getBean(ClinicService.class);
             Owner cached = serviceFromSecondContext.findOwnerById(ownerId);
             assertThat(cached.id()).isEqualTo(ownerId);
             assertThat(cached.getPets()).hasSize(1);
@@ -152,7 +162,21 @@ class OracleOwnerDetailsCacheIntegrationTest {
         awaitStatistics(startingHits + 2, startingMisses + 4);
     }
 
-    private ApplicationContext secondContext() {
+    @Test
+    @Order(Integer.MAX_VALUE) // Closing the CREATE_DROP context can drop the application tables.
+    void recreatingTheSchemaClearsUnexpiredOwnerDetails() throws Exception {
+        Owner owner = clinicService.saveOwner(new Owner("Before", "Restart", "Old street", "Madison", "1234567890"), null);
+        clinicService.findOwnerById(owner.id());
+        assertThat(cacheManager.getCache(CACHE_NAME).get(owner.id(), Owner.class)).isPresent();
+
+        try (EmbeddedServer restarted = startServer("CREATE_DROP")) {
+            CacheManager<?> restartedCaches = restarted.getApplicationContext().getBean(CacheManager.class);
+            assertThat(restartedCaches.getCache(CACHE_NAME).get(owner.id(), Owner.class)).isEmpty();
+            assertThat(entryCount()).isZero();
+        }
+    }
+
+    private EmbeddedServer startServer(String schemaGeneration) {
         Map<String, Object> properties = new HashMap<>();
         properties.put("datasources.default.url", databaseUrl());
         properties.put("datasources.default.username", environment.getProperty(
@@ -160,18 +184,18 @@ class OracleOwnerDetailsCacheIntegrationTest {
         properties.put("datasources.default.password", environment.getProperty(
                 "datasources.default.password", String.class).orElse("petclinic"));
         properties.put("datasources.default.driver-class-name", "oracle.jdbc.OracleDriver");
-        properties.put("datasources.default.schema-generate", "NONE");
+        properties.put("datasources.default.schema-generate", schemaGeneration);
         properties.put("petclinic.sample-data.enabled", false);
         properties.put("micronaut.server.port", -1);
         return ApplicationContext.builder()
                 .environments("oracle")
                 .properties(properties)
-                .start();
+                .run(EmbeddedServer.class);
     }
 
     private long entryCount() throws SQLException {
         String sql = "SELECT COUNT(*) FROM PETCLINIC_CACHE_ENTRY WHERE CACHE_NAME = ?";
-        try (Connection connection = openConnection();
+        try (Connection connection = dataSourceResolver.resolve(dataSource).getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, CACHE_NAME);
             try (ResultSet resultSet = statement.executeQuery()) {
@@ -183,7 +207,7 @@ class OracleOwnerDetailsCacheIntegrationTest {
 
     private long statistic(String statisticName) throws SQLException {
         String sql = "SELECT " + statisticName + " FROM PETCLINIC_CACHE_STATS WHERE CACHE_NAME = ?";
-        try (Connection connection = openConnection();
+        try (Connection connection = dataSourceResolver.resolve(dataSource).getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, CACHE_NAME);
             try (ResultSet resultSet = statement.executeQuery()) {
@@ -195,7 +219,7 @@ class OracleOwnerDetailsCacheIntegrationTest {
     private byte[] newestEntryHash() throws SQLException {
         String sql = "SELECT KEY_HASH FROM PETCLINIC_CACHE_ENTRY "
                 + "WHERE CACHE_NAME = ? ORDER BY CREATED_AT DESC FETCH FIRST 1 ROWS ONLY";
-        try (Connection connection = openConnection();
+        try (Connection connection = dataSourceResolver.resolve(dataSource).getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, CACHE_NAME);
             try (ResultSet resultSet = statement.executeQuery()) {
@@ -211,7 +235,7 @@ class OracleOwnerDetailsCacheIntegrationTest {
         String sql = "UPDATE PETCLINIC_CACHE_ENTRY "
                 + "SET EXPIRES_AT = SYSTIMESTAMP - INTERVAL '1' SECOND "
                 + "WHERE CACHE_NAME = ? AND KEY_HASH = ?";
-        try (Connection connection = openConnection();
+        try (Connection connection = dataSourceResolver.resolve(dataSource).getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, CACHE_NAME);
             statement.setBytes(2, keyHash);
@@ -223,7 +247,7 @@ class OracleOwnerDetailsCacheIntegrationTest {
 
     private boolean entryExists(byte[] keyHash) throws SQLException {
         String sql = "SELECT COUNT(*) FROM PETCLINIC_CACHE_ENTRY WHERE CACHE_NAME = ? AND KEY_HASH = ?";
-        try (Connection connection = openConnection();
+        try (Connection connection = dataSourceResolver.resolve(dataSource).getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, CACHE_NAME);
             statement.setBytes(2, keyHash);
@@ -236,14 +260,6 @@ class OracleOwnerDetailsCacheIntegrationTest {
 
     private void awaitEntryRemoved(byte[] keyHash) throws Exception {
         await(() -> !entryExists(keyHash), "scheduler cleanup to remove an expired Oracle cache entry");
-    }
-
-    private Connection openConnection() throws SQLException {
-        return DriverManager.getConnection(
-                databaseUrl(),
-                environment.getProperty("datasources.default.username", String.class).orElse("test"),
-                environment.getProperty("datasources.default.password", String.class).orElse("test")
-        );
     }
 
     private String databaseUrl() {
