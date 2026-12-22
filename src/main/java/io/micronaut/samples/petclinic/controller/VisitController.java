@@ -11,11 +11,14 @@ import io.micronaut.http.annotation.Post;
 import io.micronaut.http.server.exceptions.NotFoundException;
 import io.micronaut.http.uri.UriBuilder;
 import io.micronaut.samples.petclinic.dto.VisitForm;
+import io.micronaut.samples.petclinic.exception.NotFoundEntityException;
 import io.micronaut.samples.petclinic.mapper.FormMapper;
 import io.micronaut.samples.petclinic.model.Owner;
 import io.micronaut.samples.petclinic.model.Pet;
 import io.micronaut.samples.petclinic.model.Visit;
 import io.micronaut.samples.petclinic.service.ClinicService;
+import io.micronaut.security.annotation.Secured;
+import io.micronaut.security.rules.SecurityRule;
 import io.micronaut.views.View;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Valid;
@@ -23,6 +26,7 @@ import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -30,6 +34,7 @@ import java.util.Optional;
  * Handles creating visits for pets.
  */
 @Controller("/owners/{ownerId}/pets/{petId}/visits")
+@Secured(SecurityRule.IS_ANONYMOUS)
 public class VisitController {
 
     private final ClinicService clinicService;
@@ -57,14 +62,14 @@ public class VisitController {
     @View("pets/createOrUpdateVisitForm")
     public Map<String, Object> onConstraintViolation(HttpRequest<?> request,
                                                      ConstraintViolationException e) {
-        Integer ownerId = request.getParameters().get("ownerId", Integer.class).orElse(null);
-        Integer petId = request.getParameters().get("petId", Integer.class).orElse(null);
-
-        Optional<Pet> pet = petId != null ? clinicService.findPetById(petId) : Optional.empty();
-
+        Optional<Integer> petId = request.getParameters().get("petId", Integer.class);
+        Pet pet = null;
         Owner owner = null;
-        if (pet.isPresent() && pet.get().getOwner() != null) {
-            owner = pet.get().getOwner();
+        if (petId.isPresent()) {
+            try {
+                pet = clinicService.findPetById(petId.get());
+                owner = pet.getOwner();
+            } catch (NotFoundEntityException ignored) {}
         }
 
         Map<String, String> validationErrors = new LinkedHashMap<>();
@@ -81,11 +86,10 @@ public class VisitController {
 
         VisitForm form = request.getBody(VisitForm.class).orElseGet(VisitForm::new);
         Map<String, Object> model = new LinkedHashMap<>();
-        model.put("pet", pet.orElse(null));
+        model.put("pet", pet);
         model.put("owner", owner);
         model.put("validationErrors", validationErrors);
         model.put("visit", form);
-
         return model;
     }
 
@@ -99,7 +103,13 @@ public class VisitController {
     @Get("/new")
     @View("pets/createOrUpdateVisitForm")
     public Map<String, Object> initNewVisitForm(@PathVariable Integer ownerId, @PathVariable Integer petId) {
-        Pet pet = clinicService.findPetById(petId).orElseThrow(NotFoundException::new);
+        Pet pet;
+        try {
+            pet = clinicService.findPetById(petId);
+            validateOwnerPetPath(ownerId, pet);
+        } catch (NotFoundEntityException e) {
+            throw new NotFoundException();
+        }
         return Map.of("visit", new VisitForm(),
                 "pet", pet,
                 "owner", pet.getOwner(),
@@ -118,17 +128,20 @@ public class VisitController {
     @Post(value = "/new", consumes = MediaType.APPLICATION_JSON)
     public HttpResponse<?> processNewVisitForm(@PathVariable Integer ownerId,
                                                 @PathVariable Integer petId,
-                                                @Valid @Body VisitForm form) {
-        Optional<Pet> pet = clinicService.findPetById(petId);
+                                                @Valid @Body VisitForm form) throws NotFoundEntityException {
+        Pet pet = clinicService.findPetById(petId);
+        validateOwnerPetPath(ownerId, pet);
 
-        if (pet.isEmpty()) {
-            return HttpResponse.notFound();
-        }
-
-        Visit visit = formMapper.toVisit(form).withPet(pet.get());
+        Visit visit = formMapper.toVisit(form).withPet(pet);
         clinicService.saveVisit(visit);
 
         URI uri = UriBuilder.of("/owners/{ownerId}").expand(Map.of("ownerId", ownerId));
         return HttpResponse.redirect(uri);
+    }
+
+    private static void validateOwnerPetPath(Integer ownerId, Pet pet) throws NotFoundEntityException {
+        if (!Objects.equals(ownerId, pet.getOwnerId())) {
+            throw new NotFoundEntityException();
+        }
     }
 }

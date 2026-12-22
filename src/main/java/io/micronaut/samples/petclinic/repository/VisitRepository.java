@@ -45,6 +45,14 @@ public interface VisitRepository extends CrudRepository<Visit, Integer> {
      * @return collection of visits for the supplied date
      */
     Collection<Visit> findByDate(LocalDate date);
+  
+    /**
+     * Finds visits by the associated pet's name.
+     * @param perName the pet name
+     * @return collection of visits for the pet
+     */
+    Collection<Visit> findByPetName(String perName);
+
 
     /**
      * Finds visits for any of the supplied pets.

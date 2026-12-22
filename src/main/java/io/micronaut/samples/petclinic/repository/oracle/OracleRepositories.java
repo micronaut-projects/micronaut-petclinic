@@ -4,14 +4,31 @@ import io.micronaut.context.annotation.Requires;
 import io.micronaut.data.annotation.Query;
 import io.micronaut.data.jdbc.annotation.JdbcRepository;
 import io.micronaut.data.model.query.builder.sql.Dialect;
-import io.micronaut.samples.petclinic.model.*;
-import io.micronaut.samples.petclinic.repository.*;
+import io.micronaut.samples.petclinic.model.Appointment;
+import io.micronaut.samples.petclinic.model.Pet;
+import io.micronaut.samples.petclinic.model.Visit;
+import io.micronaut.samples.petclinic.repository.AppointmentRepository;
+import io.micronaut.samples.petclinic.repository.ClinicRepository;
+import io.micronaut.samples.petclinic.repository.ClinicServiceOfferingRepository;
+import io.micronaut.samples.petclinic.repository.OwnerRepository;
+import io.micronaut.samples.petclinic.repository.PetCareChunkRepository;
+import io.micronaut.samples.petclinic.repository.PetCareDocumentRepository;
+import io.micronaut.samples.petclinic.repository.PetRepository;
+import io.micronaut.samples.petclinic.repository.PetTypeRepository;
+import io.micronaut.samples.petclinic.repository.SpecialityRepository;
+import io.micronaut.samples.petclinic.repository.VetRepository;
+import io.micronaut.samples.petclinic.repository.VisitRepository;
+import org.jspecify.annotations.NonNull;
+
 import java.time.LocalDate;
+
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Oracle-backed Micronaut Data repository beans active in the {@code oracle} environment.
+ * Oracle-backed Micronaut Data repository beans active in the {@code oracle}
+ * and {@code oracle-deepsec} environments.
  */
 public final class OracleRepositories {
     private OracleRepositories() {
@@ -20,7 +37,7 @@ public final class OracleRepositories {
     /**
      * Oracle owner repository bean.
      */
-    @Requires(env = "oracle")
+    @Requires(env = {"oracle", "oracle-deepsec"})
     @JdbcRepository(dialect = Dialect.ORACLE)
     public interface OracleOwnerRepository extends OwnerRepository {
     }
@@ -28,9 +45,17 @@ public final class OracleRepositories {
     /**
      * Oracle clinic repository bean.
      */
-    @Requires(env = "oracle")
+    @Requires(env = {"oracle", "oracle-deepsec"})
     @JdbcRepository(dialect = Dialect.ORACLE)
     public interface OracleClinicRepository extends ClinicRepository {
+    }
+
+    /**
+     * Oracle clinic service offering repository bean.
+     */
+    @Requires(env = "oracle")
+    @JdbcRepository(dialect = Dialect.ORACLE)
+    public interface OracleClinicServiceOfferingRepository extends ClinicServiceOfferingRepository {
     }
 
     /**
@@ -52,7 +77,7 @@ public final class OracleRepositories {
     /**
      * Oracle pet repository bean.
      */
-    @Requires(env = "oracle")
+    @Requires(env = {"oracle", "oracle-deepsec"})
     @JdbcRepository(dialect = Dialect.ORACLE)
     public interface OraclePetRepository extends PetRepository {
         /**
@@ -79,7 +104,7 @@ public final class OracleRepositories {
     /**
      * Oracle pet type repository bean.
      */
-    @Requires(env = "oracle")
+    @Requires(env = {"oracle", "oracle-deepsec"})
     @JdbcRepository(dialect = Dialect.ORACLE)
     public interface OraclePetTypeRepository extends PetTypeRepository {
     }
@@ -87,7 +112,7 @@ public final class OracleRepositories {
     /**
      * Oracle speciality repository bean.
      */
-    @Requires(env = "oracle")
+    @Requires(env = {"oracle", "oracle-deepsec"})
     @JdbcRepository(dialect = Dialect.ORACLE)
     public interface OracleSpecialityRepository extends SpecialityRepository {
     }
@@ -95,37 +120,15 @@ public final class OracleRepositories {
     /**
      * Oracle vet repository bean.
      */
-    @Requires(env = "oracle")
+    @Requires(env = {"oracle", "oracle-deepsec"})
     @JdbcRepository(dialect = Dialect.ORACLE)
     public interface OracleVetRepository extends VetRepository {
-        /**
-         * Finds all vets and aggregates their specialities using Oracle SQL.
-         *
-         * @return all vets ordered by last name with aggregated speciality rows
-         */
-        @Override
-        @Query(value = """
-                SELECT
-                    v.id,
-                    v.FIRST_NAME AS first_name,
-                    v.LAST_NAME AS last_name,
-                    LISTAGG(
-                        CASE WHEN s.id IS NOT NULL THEN s.id || ':' || s.NAME END,
-                        '|'
-                    ) WITHIN GROUP (ORDER BY s.NAME) AS speciality_rows
-                FROM VETS v
-                LEFT JOIN VET_SPECIALTIES vs ON vs.VET_ID = v.id
-                LEFT JOIN SPECIALTIES s ON s.id = vs.SPECIALTY_ID
-                GROUP BY v.id, v.FIRST_NAME, v.LAST_NAME
-                ORDER BY v.LAST_NAME
-                """, nativeQuery = true)
-        Collection<VetWithSpecialities> findAllWithSpecialities();
     }
 
     /**
      * Oracle visit repository bean.
      */
-    @Requires(env = "oracle")
+    @Requires(env = {"oracle", "oracle-deepsec"})
     @JdbcRepository(dialect = Dialect.ORACLE)
     public interface OracleVisitRepository extends VisitRepository {
         /**
@@ -146,22 +149,39 @@ public final class OracleRepositories {
         @Override
         @Query(value = "SELECT v.* FROM VISITS v WHERE v.VISIT_DATE = :date ORDER BY v.PET_ID, v.id", nativeQuery = true)
         Collection<Visit> findByDate(LocalDate date);
+      
+        /**
+         * Finds visits for a pet using Oracle SQL.
+         *
+         * @param petName the pet name
+         * @return visits for the pet
+         */
+        @Override
+        @Query(value = "SELECT v.* FROM VISITS v LEFT JOIN PETS p ON v.PET_ID = p.ID WHERE p.NAME = :petName  ORDER BY v.VISIT_DATE DESC", nativeQuery = true)
+        Collection<Visit> findByPetName(String petName);
     }
 
     /**
-     * Oracle vet-speciality join repository bean.
+     * Oracle appointment repository used by the transaction-priority showcase.
      */
     @Requires(env = "oracle")
     @JdbcRepository(dialect = Dialect.ORACLE)
-    public interface OracleVetSpecialityRepository extends VetSpecialityRepository {
-        /**
-         * Finds specialities for a vet using Oracle SQL.
-         *
-         * @param vetId the vet id
-         * @return specialities associated with the vet
-         */
+    public interface OracleAppointmentRepository extends AppointmentRepository {
+
+        /** Waits up to ten seconds to acquire the row lock, not to hold it. */
+        @NonNull
         @Override
-        @Query(value = "SELECT s.* FROM SPECIALTIES s JOIN VET_SPECIALTIES vs ON vs.SPECIALTY_ID = s.id WHERE vs.VET_ID = :vetId ORDER BY s.NAME", nativeQuery = true)
-        List<Speciality> findSpecialitiesByVetId(Integer vetId);
+        @Query(value = "SELECT a.* FROM APPOINTMENTS a WHERE a.ID = :appointmentId FOR UPDATE WAIT 10", nativeQuery = true)
+        Optional<Appointment> findByIdForUpdate(Integer appointmentId);
+
+        @Override
+        @Query(value = "SELECT a.* FROM APPOINTMENTS a WHERE STATUS = 'AVAILABLE' AND SCENARIO = :scenario ORDER BY DISPLAY_ORDER, ID", nativeQuery = true)
+        List<Appointment> findAvailableAppointments(Appointment.Scenario scenario);
+
+        @NonNull
+        @Override
+        @Query(value = "SELECT a.* FROM APPOINTMENTS a WHERE a.ID = :appointmentId AND a.SCENARIO = :scenario FOR UPDATE WAIT 10", nativeQuery = true)
+        Optional<Appointment> findByIdAndScenarioForUpdate(Integer appointmentId, Appointment.Scenario scenario);
     }
+
 }

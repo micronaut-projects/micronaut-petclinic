@@ -1,16 +1,25 @@
 package io.micronaut.samples.petclinic.service;
 
+import io.micronaut.samples.petclinic.ClinicServiceFixtures;
 import io.micronaut.samples.petclinic.dto.VisitSearchCriteria;
-import io.micronaut.samples.petclinic.model.*;
+import io.micronaut.samples.petclinic.exception.NotFoundEntityException;
+import io.micronaut.samples.petclinic.model.Owner;
+import io.micronaut.samples.petclinic.model.Pet;
+import io.micronaut.samples.petclinic.model.PetType;
+import io.micronaut.samples.petclinic.model.Speciality;
+import io.micronaut.samples.petclinic.model.Vet;
+import io.micronaut.samples.petclinic.model.Visit;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
+
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Integration tests for {@link ClinicService}.
@@ -22,6 +31,12 @@ class ClinicServiceTest {
     @Inject
     ClinicService clinicService;
 
+    @Inject
+    VetService vetService;
+
+    @Inject
+    ClinicServiceFixtures clinicServiceFixtures;
+
     @Test
     void shouldFindOwnersByLastName() {
         Collection<Owner> owners = clinicService.findOwnerByLastName("Davis");
@@ -29,16 +44,16 @@ class ClinicServiceTest {
     }
 
     @Test
-    void shouldFindOwnerById() {
-        Optional<Owner> owner = clinicService.findOwnerById(1);
-        assertThat(owner).isPresent();
-        assertThat(owner.get().getLastName()).isEqualTo("Franklin");
+    void shouldFindOwnerById() throws NotFoundEntityException {
+        Owner owner = clinicServiceFixtures.requiredOwner("George", "Franklin");
+
+        Owner found = clinicService.findOwnerById(owner.id());
+        assertThat(found.getLastName()).isEqualTo("Franklin");
     }
 
     @Test
-    void shouldReturnEmptyWhenOwnerNotFound() {
-        Optional<Owner> owner = clinicService.findOwnerById(999);
-        assertThat(owner).isEmpty();
+    void shouldThrowWhenOwnerNotFound() {
+        assertThrows(NotFoundEntityException.class, () -> clinicService.findOwnerById(999));
     }
 
     @Test
@@ -51,9 +66,9 @@ class ClinicServiceTest {
     @Test
     void shouldSaveNewOwner() {
         Owner owner = new Owner("John", "Doe", "123 Main St", "Springfield", "1234567890");
-        
+
         Owner savedOwner = clinicService.saveOwner(owner);
-        
+
         assertThat(savedOwner.id()).isNotNull();
         assertThat(savedOwner.getFirstName()).isEqualTo("John");
     }
@@ -67,65 +82,59 @@ class ClinicServiceTest {
 
     @Test
     void shouldFindAllVets() {
-        Collection<Vet> vets = clinicService.findAllVets();
+        Collection<Vet> vets = vetService.findAll();
         assertThat(vets).isNotEmpty();
         assertThat(vets.size()).isGreaterThanOrEqualTo(6);
     }
 
     @Test
     void shouldFindVetWithSpecialities() {
-        Collection<Vet> vets = clinicService.findAllVets();
+        Collection<Vet> vets = vetService.findAll();
         Vet vetWithSpecialities = vets.stream()
-                .filter(v -> !v.getSpecialities().isEmpty())
+                .filter(v -> !v.specialities().isEmpty())
                 .findFirst()
-                .orElse(null);
+                .orElseThrow();
 
         assertThat(vetWithSpecialities).isNotNull();
-        assertThat(vetWithSpecialities.getSpecialities()).isNotEmpty();
+        assertThat(vetWithSpecialities.specialities()).isNotEmpty();
     }
 
     @Test
-    void shouldFindPetById() {
-        Optional<Pet> pet = clinicService.findPetById(1);
-        assertThat(pet).isPresent();
-        assertThat(pet.get().name()).isEqualTo("Leo");
+    void shouldFindPetById() throws NotFoundEntityException {
+        Pet leo = clinicServiceFixtures.requiredPet("George", "Franklin", "Leo");
+        Pet found = clinicService.findPetById(leo.id());
+        assertThat(found.name()).isEqualTo("Leo");
     }
 
     @Test
     void shouldSaveNewPet() {
-        Optional<Owner> owner = clinicService.findOwnerById(1);
-        assertThat(owner).isPresent();
-        
+        Owner owner = clinicServiceFixtures.requiredOwner("George", "Franklin");
         PetType catType = clinicService.findPetTypes().stream()
                 .filter(t -> t.name().equals("cat"))
                 .findFirst()
                 .orElseThrow();
-        
-        Pet pet = new Pet("Whiskers", LocalDate.of(2023, 1, 1), catType, owner.get());
-        
+
+        Pet pet = new Pet("Whiskers", LocalDate.of(2023, 1, 1), catType, owner);
         Pet savedPet = clinicService.savePet(pet);
-        
+
         assertThat(savedPet.id()).isNotNull();
         assertThat(savedPet.name()).isEqualTo("Whiskers");
     }
 
     @Test
     void shouldSaveNewVisit() {
-        Optional<Pet> pet = clinicService.findPetById(1);
-        assertThat(pet).isPresent();
-        
-        Visit visit = new Visit(LocalDate.now(), "Annual checkup", pet.get());
-        
+        Pet leo = clinicServiceFixtures.requiredPet("George", "Franklin", "Leo");
+        Visit visit = new Visit(LocalDate.now(), "Annual checkup", leo);
         Visit savedVisit = clinicService.saveVisit(visit);
-        
+
         assertThat(savedVisit.id()).isNotNull();
         assertThat(savedVisit.description()).isEqualTo("Annual checkup");
     }
 
     @Test
     void shouldFindVisitsByPetId() {
-        // Pet with ID 7 (Samantha) has visits in sample data
-        Collection<Visit> visits = clinicService.findVisitsByPetId(7);
+        Pet samantha = clinicServiceFixtures.requiredPet("Jean", "Coleman", "Samantha");
+        Collection<Visit> visits = clinicService.findVisitsByPetId(samantha.id());
         assertThat(visits).isNotEmpty();
     }
 
@@ -147,7 +156,7 @@ class ClinicServiceTest {
 
     @Test
     void shouldFindAllSpecialities() {
-        Collection<Speciality> specialities = clinicService.findAllSpecialities();
+        Collection<Speciality> specialities = vetService.findSpecialities();
         assertThat(specialities).isNotEmpty();
         assertThat(specialities.size()).isGreaterThanOrEqualTo(3);
     }

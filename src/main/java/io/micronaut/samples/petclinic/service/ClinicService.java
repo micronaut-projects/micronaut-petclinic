@@ -1,38 +1,32 @@
 package io.micronaut.samples.petclinic.service;
 
-import io.micronaut.cache.annotation.Cacheable;
-import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Sort;
 import io.micronaut.data.model.geo.LineString;
 import io.micronaut.data.model.geo.Point;
 import io.micronaut.data.model.geo.Polygon;
+import io.micronaut.samples.petclinic.exception.NotFoundEntityException;
 import io.micronaut.samples.petclinic.model.Clinic;
 import io.micronaut.samples.petclinic.model.Owner;
 import io.micronaut.samples.petclinic.model.Pet;
 import io.micronaut.samples.petclinic.model.PetType;
-import io.micronaut.samples.petclinic.model.Speciality;
-import io.micronaut.samples.petclinic.model.Vet;
-import io.micronaut.samples.petclinic.model.VetWithSpecialities;
 import io.micronaut.samples.petclinic.model.Visit;
 import io.micronaut.samples.petclinic.dto.VisitSearchCriteria;
 import io.micronaut.samples.petclinic.repository.ClinicRepository;
 import io.micronaut.samples.petclinic.repository.OwnerRepository;
 import io.micronaut.samples.petclinic.repository.PetRepository;
 import io.micronaut.samples.petclinic.repository.PetTypeRepository;
-import io.micronaut.samples.petclinic.repository.SpecialityRepository;
-import io.micronaut.samples.petclinic.repository.VetRepository;
-import io.micronaut.samples.petclinic.repository.VetSpecialityRepository;
 import io.micronaut.samples.petclinic.repository.VisitRepository;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
+import org.jspecify.annotations.NonNull;
 
 import java.time.Duration;
 import java.time.Period;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -50,22 +44,17 @@ public class ClinicService {
     private final PetRepository petRepository;
     private final PetTypeRepository petTypeRepository;
     private final VisitRepository visitRepository;
-    private final VetRepository vetRepository;
-    private final SpecialityRepository specialityRepository;
-    private final VetSpecialityRepository vetSpecialityRepository;
     private final ClinicRepository clinicRepository;
     private final VisitNotificationService visitNotificationService;
+    private final OwnerLoyaltyService ownerLoyaltyService;
 
     /**
-     * Creates the service facade with its repository dependencies.
+     * Creates the service facade with its repository and loyalty dependencies.
      *
      * @param ownerRepository repository for owners
      * @param petRepository repository for pets
      * @param petTypeRepository repository for pet types
      * @param visitRepository repository for visits
-     * @param vetRepository repository for vets
-     * @param specialityRepository repository for specialities
-     * @param vetSpecialityRepository repository for vet-speciality join rows
      * @param clinicRepository repository for clinic locations
      * @param visitIntervalRepository repository for Oracle interval queries
      * @param visitNotificationService service for visit-related notifications
@@ -74,20 +63,16 @@ public class ClinicService {
                          PetRepository petRepository,
                           PetTypeRepository petTypeRepository,
                           VisitRepository visitRepository,
-                          VetRepository vetRepository,
-                          SpecialityRepository specialityRepository,
-                          VetSpecialityRepository vetSpecialityRepository,
+                          ClinicRepository clinicRepository,
                           VisitNotificationService visitNotificationService,
-                          ClinicRepository clinicRepository) {
+                          OwnerLoyaltyService ownerLoyaltyService) {
         this.ownerRepository = ownerRepository;
         this.petRepository = petRepository;
         this.petTypeRepository = petTypeRepository;
         this.visitRepository = visitRepository;
-        this.vetRepository = vetRepository;
-        this.specialityRepository = specialityRepository;
-        this.vetSpecialityRepository = vetSpecialityRepository;
         this.clinicRepository = clinicRepository;
         this.visitNotificationService = visitNotificationService;
+        this.ownerLoyaltyService = ownerLoyaltyService;
     }
 
     // ========== Owner Operations ==========
@@ -95,10 +80,11 @@ public class ClinicService {
     /**
      * Find an owner by ID.
      * @param id the owner ID
-     * @return the owner, if found
+     * @return the persisted owner
+     * @throws NotFoundEntityException if the owner does not exist
      */
-    public Optional<Owner> findOwnerById(Integer id) {
-        return ownerRepository.findById(id);
+    public Owner findOwnerById(Integer id) throws NotFoundEntityException {
+        return ownerRepository.findById(id).orElseThrow(NotFoundEntityException::new);
     }
 
     /**
@@ -107,7 +93,7 @@ public class ClinicService {
      * @return collection of matching owners
      */
     public Collection<Owner> findOwnerByLastName(String lastName) {
-        return ownerRepository.findByLastNameContainingIgnoreCase(lastName, Sort.of(Sort.Order.asc("lastName")));
+        return ownerRepository.findByLastNameContainsIgnoreCase(lastName, Sort.of(Sort.Order.asc("lastName")));
     }
 
     /**
@@ -119,26 +105,30 @@ public class ClinicService {
     }
 
     /**
-     * Save an owner (create or update).
+     * Saves an owner, creating its loyalty account in the same transaction when enabled.
+     * Updating an owner leaves the separate loyalty balance unchanged.
      * @param owner the owner to save
      * @return the persisted owner returned by the repository
      */
     @Transactional
     public Owner saveOwner(Owner owner) {
         if (owner.isNew()) {
-            return ownerRepository.save(owner);
+            Owner saved = ownerRepository.save(owner);
+            ownerLoyaltyService.createAccount(saved);
+            return saved;
         } else {
             return ownerRepository.update(owner);
         }
     }
 
     /**
-     * Delete an owner by ID.
-     * @param id the owner ID
+     * Deletes an owner and its loyalty data in the same transaction.
+     * @param owner the persisted owner to delete
      */
     @Transactional
-    public void deleteOwner(Integer id) {
-        ownerRepository.deleteById(id);
+    public void deleteOwner(Owner owner) {
+        ownerLoyaltyService.deleteOwnerData(owner);
+        ownerRepository.delete(owner);
     }
 
     // ========== Pet Operations ==========
@@ -146,10 +136,11 @@ public class ClinicService {
     /**
      * Find a pet by ID.
      * @param id the pet ID
-     * @return the pet, if found
+     * @return the persisted pet
+     * @throws NotFoundEntityException if the pet does not exist
      */
-    public Optional<Pet> findPetById(Integer id) {
-        return petRepository.findById(id);
+    public @NonNull Pet findPetById(Integer id) throws NotFoundEntityException {
+        return petRepository.findById(id).orElseThrow(NotFoundEntityException::new);
     }
 
     /**
@@ -247,7 +238,8 @@ public class ClinicService {
     }
 
     /**
-     * Save a visit (create or update).
+     * Saves a visit, awarding loyalty points only for a newly inserted visit.
+     * The visit and credit share one transaction; editing a visit earns no further points.
      * @param visit the visit to save
      * @return the persisted visit returned by the repository
      */
@@ -258,11 +250,12 @@ public class ClinicService {
         if (isNew) {
             visitNotificationService.sendVisitConfirmation(savedVisit);
         }
+        ownerLoyaltyService.awardVisit(savedVisit.pet().getOwner());
         return savedVisit;
     }
 
     /**
-     * Delete a visit by ID.
+     * Deletes a visit by ID without reversing any previously earned loyalty points.
      * @param id the visit ID
      */
     @Transactional
@@ -270,64 +263,14 @@ public class ClinicService {
         visitRepository.deleteById(id);
     }
 
-    // ========== Vet Operations ==========
-
     /**
-     * Find all veterinarians.
-     * Cached for performance.
-     * @return collection of all vets
+     * Finds clinic by id.
+     * @param id clinic id.
+     * @return clinic if found.
+     * @throws NotFoundEntityException if the clinic does not exist
      */
-    @Cacheable("vets")
-    public Collection<Vet> findAllVets() {
-        return vetRepository.findAllWithSpecialities().stream()
-                .map(ClinicService::toVet)
-                .collect(Collectors.toList());
-    }
-
-    private static Vet toVet(VetWithSpecialities vet) {
-        return new Vet(vet.id(), vet.firstName(), vet.lastName(), parseSpecialities(vet.specialityRows()));
-    }
-
-    private static Set<Speciality> parseSpecialities(String specialityRows) {
-        if (specialityRows == null || specialityRows.isBlank()) {
-            return Set.of();
-        }
-        Set<Speciality> specialities = new LinkedHashSet<>();
-        for (String specialityRow : specialityRows.split("\\|")) {
-            String[] parts = specialityRow.split(":", 2);
-            if (parts.length == 2) {
-                specialities.add(new Speciality(Integer.valueOf(parts[0]), parts[1]));
-            }
-        }
-        return specialities;
-    }
-
-    /**
-     * Find a vet by ID.
-     * @param id the vet ID
-     * @return the vet, if found
-     */
-    public Optional<Vet> findVetById(Integer id) {
-        return vetRepository.findById(id);
-    }
-
-    // ========== Speciality Operations ==========
-
-    /**
-     * Find all specialities.
-     * @return list of all specialities
-     */
-    public List<Speciality> findAllSpecialities() {
-        return specialityRepository.findAllOrderByName();
-    }
-
-    /**
-     * Find a speciality by ID.
-     * @param id the speciality ID
-     * @return the speciality, if found
-     */
-    public Optional<Speciality> findSpecialityById(Integer id) {
-        return specialityRepository.findById(id);
+    public Clinic findClinicById(Integer id) throws NotFoundEntityException {
+        return clinicRepository.findById(id).orElseThrow(NotFoundEntityException::new);
     }
 
     /**
@@ -339,7 +282,27 @@ public class ClinicService {
      * @return nearby clinics
      */
     public List<Clinic> findClinicsNear(double longitude, double latitude, double radiusMeters) {
-        return clinicRepository.findByLocationNear(new Point(longitude, latitude), radiusMeters);
+        return findClinicsNear(longitude, latitude, radiusMeters, null, null);
+    }
+
+    /**
+     * Finds physical clinic branches near a coordinate and applies optional
+     * Boolean availability filters.
+     *
+     * @param longitude the longitude coordinate
+     * @param latitude the latitude coordinate
+     * @param radiusMeters the search radius in meters
+     * @param acceptingNewPatients optional new-patient availability filter
+     * @param emergencyService optional emergency-service filter
+     * @return nearby clinics matching the requested filters
+     */
+    public List<Clinic> findClinicsNear(double longitude,
+                                        double latitude,
+                                        double radiusMeters,
+                                        Boolean acceptingNewPatients,
+                                        Boolean emergencyService) {
+        List<Clinic> clinics = clinicRepository.findByLocationNear(new Point(longitude, latitude), radiusMeters);
+        return filterByAvailability(clinics, acceptingNewPatients, emergencyService);
     }
 
     /**
@@ -355,7 +318,29 @@ public class ClinicService {
                                                 double minLatitude,
                                                 double maxLongitude,
                                                 double maxLatitude) {
-        return clinicRepository.findByLocationGeoWithin(toBoundingBox(minLongitude, minLatitude, maxLongitude, maxLatitude));
+        return findClinicsWithinBounds(minLongitude, minLatitude, maxLongitude, maxLatitude, null, null);
+    }
+
+    /**
+     * Finds clinics inside a bounding box and applies optional Boolean filters.
+     *
+     * @param minLongitude western bound
+     * @param minLatitude southern bound
+     * @param maxLongitude eastern bound
+     * @param maxLatitude northern bound
+     * @param acceptingNewPatients optional new-patient availability filter
+     * @param emergencyService optional emergency-service filter
+     * @return clinics inside the box matching the requested filters
+     */
+    public List<Clinic> findClinicsWithinBounds(double minLongitude,
+                                                double minLatitude,
+                                                double maxLongitude,
+                                                double maxLatitude,
+                                                Boolean acceptingNewPatients,
+                                                Boolean emergencyService) {
+        List<Clinic> clinics = clinicRepository.findByLocationGeoWithin(
+                toBoundingBox(minLongitude, minLatitude, maxLongitude, maxLatitude));
+        return filterByAvailability(clinics, acceptingNewPatients, emergencyService);
     }
 
     /**
@@ -365,7 +350,22 @@ public class ClinicService {
      * @return clinics inside the polygon
      */
     public List<Clinic> findClinicsWithinPolygon(List<Point> coordinates) {
-        return clinicRepository.findByLocationGeoWithin(toPolygon(coordinates));
+        return findClinicsWithinPolygon(coordinates, null, null);
+    }
+
+    /**
+     * Finds clinics inside a polygon and applies optional Boolean filters.
+     *
+     * @param coordinates polygon shell coordinates
+     * @param acceptingNewPatients optional new-patient availability filter
+     * @param emergencyService optional emergency-service filter
+     * @return clinics inside the polygon matching the requested filters
+     */
+    public List<Clinic> findClinicsWithinPolygon(List<Point> coordinates,
+                                                 Boolean acceptingNewPatients,
+                                                 Boolean emergencyService) {
+        List<Clinic> clinics = clinicRepository.findByLocationGeoWithin(toPolygon(coordinates));
+        return filterByAvailability(clinics, acceptingNewPatients, emergencyService);
     }
 
     /**
@@ -375,7 +375,53 @@ public class ClinicService {
      * @return clinics intersecting the line
      */
     public List<Clinic> findClinicsIntersectingLine(List<Point> coordinates) {
-        return clinicRepository.findByServiceAreaGeoIntersects(toLineString(coordinates));
+        return findClinicsIntersectingLine(coordinates, null, null);
+    }
+
+    /**
+     * Finds clinics whose service areas intersect a line and applies optional
+     * Boolean filters.
+     *
+     * @param coordinates line coordinates
+     * @param acceptingNewPatients optional new-patient availability filter
+     * @param emergencyService optional emergency-service filter
+     * @return intersecting clinics matching the requested filters
+     */
+    public List<Clinic> findClinicsIntersectingLine(List<Point> coordinates,
+                                                    Boolean acceptingNewPatients,
+                                                    Boolean emergencyService) {
+        List<Clinic> clinics = clinicRepository.findByServiceAreaGeoIntersects(toLineString(coordinates));
+        return filterByAvailability(clinics, acceptingNewPatients, emergencyService);
+    }
+
+    /**
+     * Applies availability predicates through the repository's Boolean query
+     * methods, then preserves the order returned by the spatial query.
+     */
+    private List<Clinic> filterByAvailability(List<Clinic> clinics,
+                                              Boolean acceptingNewPatients,
+                                              Boolean emergencyService) {
+        if (acceptingNewPatients == null && emergencyService == null) {
+            return clinics;
+        }
+
+        List<Clinic> availabilityMatches;
+        if (acceptingNewPatients != null && emergencyService != null) {
+            availabilityMatches = clinicRepository.findByAcceptingNewPatientsAndEmergencyService(
+                    acceptingNewPatients, emergencyService);
+        } else if (acceptingNewPatients != null) {
+            availabilityMatches = clinicRepository.findByAcceptingNewPatients(acceptingNewPatients);
+        } else {
+            availabilityMatches = clinicRepository.findByEmergencyService(emergencyService);
+        }
+
+        Set<Integer> matchingIds = availabilityMatches.stream()
+                .map(Clinic::id)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        return clinics.stream()
+                .filter(clinic -> clinic.id() != null && matchingIds.contains(clinic.id()))
+                .toList();
     }
 
     private static Polygon toBoundingBox(double minLongitude,
