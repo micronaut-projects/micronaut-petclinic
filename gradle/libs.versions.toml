@@ -17,6 +17,7 @@ h2gis = "2.2.5"
 logback = "1.6.6"
 graalvm-native = "1.1.17"
 jte = "3.2.4"
+eclipse-angus="2.0.5"
 
 [libraries]
 micronaut-platform-parent = { module = "io.micronaut.platform:micronaut-parent", version.ref = "micronaut-platform" }
@@ -41,7 +42,8 @@ micronaut-serde-processor = { module = "io.micronaut.serde:micronaut-serde-proce
 micronaut-sourcegen-annotations = { module = "io.micronaut.sourcegen:micronaut-sourcegen-annotations" }
 micronaut-sourcegen-generator-java = { module = "io.micronaut.sourcegen:micronaut-sourcegen-generator-java" }
 micronaut-test-junit5 = { module = "io.micronaut.test:micronaut-test-junit5" }
-micronaut-managment = { module = "io.micronaut:micronaut-management" }
+micronaut-managment = { module = "io.micronaut:micronaut-management"}
+micronaut-email-javamail = { module = "io.micronaut.email:micronaut-email-javamail" }
 
 jakarta-validation-api = { module = "jakarta.validation:jakarta.validation-api" }
 h2 = { module = "com.h2database:h2" }
@@ -56,6 +58,8 @@ postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" 
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 snakeyaml = { module = "org.yaml:snakeyaml" }
 jte-native-resources = { module = "gg.jte:jte-native-resources", version.ref = "jte" }
+eclipse-angus-mail = {module  = "org.eclipse.angus:angus-mail", version.ref = "eclipse-angus" }
+
 junit-jupiter-api = { module = "org.junit.jupiter:junit-jupiter-api" }
 junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }

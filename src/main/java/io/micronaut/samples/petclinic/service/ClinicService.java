@@ -22,6 +22,7 @@ import org.jspecify.annotations.NonNull;
 
 import java.time.Duration;
 import java.time.Period;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -44,6 +45,7 @@ public class ClinicService {
     private final PetTypeRepository petTypeRepository;
     private final VisitRepository visitRepository;
     private final ClinicRepository clinicRepository;
+    private final VisitNotificationService visitNotificationService;
     private final OwnerLoyaltyService ownerLoyaltyService;
 
     /**
@@ -54,19 +56,22 @@ public class ClinicService {
      * @param petTypeRepository repository for pet types
      * @param visitRepository repository for visits
      * @param clinicRepository repository for clinic locations
-     * @param ownerLoyaltyService profile-specific owner and visit loyalty hooks
+     * @param visitIntervalRepository repository for Oracle interval queries
+     * @param visitNotificationService service for visit-related notifications
      */
     public ClinicService(OwnerRepository ownerRepository,
                          PetRepository petRepository,
-                         PetTypeRepository petTypeRepository,
-                         VisitRepository visitRepository,
-                         ClinicRepository clinicRepository,
-                         OwnerLoyaltyService ownerLoyaltyService) {
+                          PetTypeRepository petTypeRepository,
+                          VisitRepository visitRepository,
+                          ClinicRepository clinicRepository,
+                          VisitNotificationService visitNotificationService,
+                          OwnerLoyaltyService ownerLoyaltyService) {
         this.ownerRepository = ownerRepository;
         this.petRepository = petRepository;
         this.petTypeRepository = petTypeRepository;
         this.visitRepository = visitRepository;
         this.clinicRepository = clinicRepository;
+        this.visitNotificationService = visitNotificationService;
         this.ownerLoyaltyService = ownerLoyaltyService;
     }
 
@@ -209,6 +214,15 @@ public class ClinicService {
     }
 
     /**
+     * Find all visits scheduled for a specific date.
+     * @param date the visit date
+     * @return visits scheduled for that date
+     */
+    public Collection<Visit> findVisitsByDate(LocalDate date) {
+        return visitRepository.findByDate(date);
+    }
+
+    /**
      * Searches visits using the supplied optional filters.
      *
      * @param criteria the search filters
@@ -231,13 +245,13 @@ public class ClinicService {
      */
     @Transactional
     public Visit saveVisit(Visit visit) {
-        if (!visit.isNew()) {
-            return visitRepository.update(visit);
+        boolean isNew = visit.isNew();
+        Visit savedVisit = isNew ? visitRepository.save(visit) : visitRepository.update(visit);
+        if (isNew) {
+            visitNotificationService.sendVisitConfirmation(savedVisit);
         }
-
-        Visit saved = visitRepository.save(visit);
-        ownerLoyaltyService.awardVisit(saved.pet().getOwner());
-        return saved;
+        ownerLoyaltyService.awardVisit(savedVisit.pet().getOwner());
+        return savedVisit;
     }
 
     /**

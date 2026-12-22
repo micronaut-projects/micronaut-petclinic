@@ -19,6 +19,7 @@ import io.micronaut.samples.petclinic.repository.VetRepository;
 import io.micronaut.samples.petclinic.repository.VisitRepository;
 import org.jspecify.annotations.NonNull;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -136,6 +137,11 @@ public final class PostgresRepositories {
                 SELECT v.* FROM "VISITS" v WHERE v."PET_ID" = :petId ORDER BY v."VISIT_DATE" DESC
                 """, nativeQuery = true)
         Collection<Visit> findByPetId(Integer petId);
+
+        @Override
+        @Query(value = "SELECT v.* FROM VISITS v WHERE v.VISIT_DATE = :date ORDER BY v.PET_ID, v.id", nativeQuery = true)
+        Collection<Visit> findByDate(LocalDate date);
+    }
 
         /**
          * Finds visits for a pet.
