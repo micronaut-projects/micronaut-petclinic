@@ -376,62 +376,34 @@ curl -X POST http://localhost:8080/clinics/intersects \
 
 ### Micronaut Cache showcase
 
-By default, `ClinicService.findOwnerById()` caches owners with their pets and visits in
-`owner-details`, keyed by owner ID. The `oracle-deepsec` profile sets
-`petclinic.owner-details-cache.enabled` to `false` so Oracle evaluates the current user's
-grants on every lookup. The `oracle` profile uses Oracle Database and other profiles use
-Caffeine. Both limit the cache to 100 entries, with 60-second write expiry and 30-second access expiry.
+`ClinicService.findOwnerById()` uses `@Cacheable` to store an owner, their pets,
+and their visits in `owner-details`, keyed by owner ID. When an owner, pet, visit,
+or owner-care document changes, `@CacheInvalidate` removes only that owner's entry.
 
-`ClinicService.deleteOwner(owner)` removes loyalty data and calls
-`OwnerRepository.deleteById(owner.id())`. The repository's `@CacheInvalidate`
-uses that ID as the cache key. Other writes in `ClinicService` select the key
-with `parameters = "ownerId"`.
-The owner-care document endpoint evicts the updated owner after a successful request.
-Vets stay uncached to keep ETags current. Pet-type
-caching is deferred to keep this example focused on owner details.
+- **Default** — Caffeine stores entries in memory.
+- **`oracle`** — Oracle stores entries in the database. Startup clears the cache
+  when `CREATE_DROP` recreates the owner tables.
+- **`oracle-deepsec`** — Caching is disabled so Oracle checks the current user's
+  permissions on every lookup.
 
-This sample uses Micronaut's default eviction timing. If an annotated method returns
-before the enclosing transaction commits, another request can read the old data
-and cache it again. That entry can stay stale until it expires or another write evicts it.
+Both caches hold up to 100 entries. Entries expire after 60 seconds or 30 seconds
+of inactivity, whichever comes first.
 
-**Updating callers for 1.0.0-SNAPSHOT.** Use `saveOwner(owner, null)` for creation and
-`saveOwner(owner, ownerId)` for edits. Pass `ownerId` as the second argument to
-`savePet`, `deletePet`, `saveVisit` and `deleteVisit`. These methods check ownership
-and report missing records or mismatches with the checked `NotFoundEntityException`.
-
-Start the Oracle profile:
-
-```bash
-MICRONAUT_ENVIRONMENTS=oracle ./gradlew run
-```
-
-In another terminal, request the same owner twice, replacing `1` with an existing ID:
-
-```bash
-curl http://localhost:8080/owners/1
-curl http://localhost:8080/owners/1
-```
-
-Connect as `petclinic` to inspect entries, statistics, and cleanup:
+To see a cache hit, run `MICRONAUT_ENVIRONMENTS=oracle ./gradlew run`, open an
+owner's page, and refresh it within 30 seconds. Connect as `petclinic` to check
+the counters, which update asynchronously.
 
 ```sql
-SELECT COUNT(*) AS ENTRY_COUNT
-FROM PETCLINIC_CACHE_ENTRY WHERE CACHE_NAME = 'owner-details';
-
-SELECT HIT_COUNT, MISS_COUNT, PUT_COUNT, INVALIDATE_COUNT, UPDATED_AT
-FROM PETCLINIC_CACHE_STATS
+SELECT HIT_COUNT, MISS_COUNT FROM PETCLINIC_CACHE_STATS
 WHERE CACHE_NAME = 'owner-details';
-
-SELECT JOB_NAME, STATE, NEXT_RUN_DATE
-FROM USER_SCHEDULER_JOBS
-WHERE JOB_NAME = 'PETCLINIC_CACHE_CLEANUP_OWNER_DETAILS';
 ```
 
-Hits query Oracle's cache tables while avoiding the owner, pet, and visit queries.
-Statistics update asynchronously and cleanup runs every 10 seconds. The Oracle profile
-clears `owner-details` on startup when `CREATE_DROP` recreates the owner tables, since
-new owners can reuse old IDs. With `schema-generate: NONE`, contexts using the same
-database can share unexpired entries.
+If a write method returns before its outer transaction commits, another request
+can cache the old data until the entry expires or another write removes it.
+
+**Updating callers for 1.0.0-SNAPSHOT** — Use `saveOwner(owner, null)` to create
+an owner and `saveOwner(owner, ownerId)` to edit one. Pass `ownerId` as the second
+argument to `savePet`, `deletePet`, `saveVisit`, and `deleteVisit`.
 
 ### Oracle semantic chunk retrieval
 
